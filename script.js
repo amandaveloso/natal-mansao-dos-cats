@@ -648,7 +648,10 @@ function setupEventListeners() {
       } else if (filter === "precisando") {
         renderCatsGrid(catsList.filter(c => (c.sponsorsCount || 0) <= 0));
       } else if (filter === "apadrinhados") {
-        renderCatsGrid(catsList.filter(c => (c.sponsorsCount || 0) >= 1));
+        const sorted = catsList
+          .filter(c => (c.sponsorsCount || 0) >= 1)
+          .sort((a, b) => (b.sponsorsCount || 0) - (a.sponsorsCount || 0));
+        renderCatsGrid(sorted);
       } else if (filter === "filhote") {
         renderCatsGrid(catsList.filter(c => c.type === "filhote"));
       } else if (filter === "especial") {
@@ -1809,12 +1812,17 @@ function parseCsvText(csv) {
       }
     }
 
+    const normalizedTipo = tipo.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const resolvedType = /filhot|beb/.test(normalizedTipo)
+      ? "filhote"
+      : (/especial|idos|senior|deficien|patinha|fiv|felv/.test(normalizedTipo) ? "especial" : "adulto");
+
     cats.push({
       id: idCounter++,
       name: nome,
       age: idade || "Adulto",
       category: categoria.includes("apadrinhado") ? "apadrinhado" : "aguardando",
-      type: tipo.includes("filhote") ? "filhote" : (tipo.includes("especial") ? "especial" : "adulto"),
+      type: resolvedType,
       tags: cleanTags.length ? cleanTags : ["Carinhoso", "Castrado"],
       photo: foto || "assets/logo-mansao-dos-cats.jpg",
       bio: historinha,
