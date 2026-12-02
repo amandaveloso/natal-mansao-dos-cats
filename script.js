@@ -37,15 +37,98 @@ const IMGBB_DIRECT_MAP = {
   "6cZp076d": "https://i.ibb.co/ZRJwzpyZ/Bruno-Mars.png"
 };
 
-// Helper para converter links do Google Drive e ImgBB para imagem direta com validação de protocolo
-function formatPhotoUrl(url) {
-  if (!url || typeof url !== "string") return "assets/logo-mansao-dos-cats.jpg";
+// Helper para gerar caminhos locais candidatos no repositório (fotos gatos/ e assets/gatos/)
+function getLocalPhotoCandidates(catName) {
+  if (!catName || typeof catName !== "string") return [];
+  const trimmed = catName.trim();
+  if (!trimmed) return [];
+
+  const nameVariants = [trimmed];
+  const lower = trimmed.toLowerCase();
+  if (lower !== trimmed) nameVariants.push(lower);
+  const capitalized = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+  if (!nameVariants.includes(capitalized)) nameVariants.push(capitalized);
+
+  const folders = ["fotos gatos", "assets/gatos"];
+  const exts = ["jpg", "png", "jpeg", "webp"];
+  const candidates = [];
+
+  for (const folder of folders) {
+    for (const variant of nameVariants) {
+      for (const ext of exts) {
+        const candidate = encodeURI(`${folder}/${variant}.${ext}`);
+        if (!candidates.includes(candidate)) {
+          candidates.push(candidate);
+        }
+      }
+    }
+  }
+  return candidates;
+}
+
+// Fallback em cascata para imagens dos gatinhos (testa automaticamente .jpg, .png, .jpeg, .webp nas pastas do GitHub)
+function handleCatImageError(imgEl, catId) {
+  if (!imgEl) return;
+  const cat = catsList.find(c => c.id === catId);
+  const catName = cat ? cat.name : (imgEl.alt || "");
+  const candidates = getLocalPhotoCandidates(catName);
+
+  const nextIdx = parseInt(imgEl.dataset.fallbackIdx || "0", 10);
+  const currentSrc = imgEl.getAttribute("src") || "";
+
+  // Pular candidatos iguais ao que acabou de falhar
+  let idx = nextIdx;
+  const safeDecode = (s) => { try { return decodeURI(s); } catch { return s; } };
+  while (idx < candidates.length && (candidates[idx] === currentSrc || safeDecode(candidates[idx]) === safeDecode(currentSrc))) {
+    idx++;
+  }
+
+  if (idx < candidates.length) {
+    imgEl.dataset.fallbackIdx = String(idx + 1);
+    imgEl.src = candidates[idx];
+  } else {
+    imgEl.onerror = null;
+    imgEl.src = "assets/logo-mansao-dos-cats.jpg";
+  }
+}
+
+// Quando uma foto de fallback carrega com sucesso, atualiza cat.photo para o modal e certificado usarem a URL certa
+function handleCatImageLoad(imgEl, catId) {
+  if (!imgEl || !imgEl.getAttribute("src")) return;
+  const loadedSrc = imgEl.getAttribute("src");
+  if (loadedSrc === "assets/logo-mansao-dos-cats.jpg") return;
+  const cat = catsList.find(c => c.id === catId);
+  if (cat && cat.photo !== loadedSrc) {
+    cat.photo = loadedSrc;
+  }
+}
+
+// Helper para converter links do Google Drive, GitHub, ImgBB e arquivos locais para imagem direta com validação de protocolo
+function formatPhotoUrl(url, catName = "") {
+  const defaultLocal = catName ? getLocalPhotoCandidates(catName)[0] : "assets/logo-mansao-dos-cats.jpg";
+  if (!url || typeof url !== "string") return defaultLocal || "assets/logo-mansao-dos-cats.jpg";
   const trimmed = url.trim();
-  if (!trimmed) return "assets/logo-mansao-dos-cats.jpg";
+  if (!trimmed) return defaultLocal || "assets/logo-mansao-dos-cats.jpg";
+
+  // Se a pessoa digitou apenas o nome do arquivo (ex: "Kyara.jpg" ou "Mingau.png")
+  if (/^[a-zA-Z0-9À-ÿ _.-]+\.(jpg|jpeg|png|webp|gif)$/i.test(trimmed)) {
+    return encodeURI(`fotos gatos/${trimmed}`);
+  }
+
+  // Se já for caminho relativo válido no repositório (assets/ ou fotos gatos/)
+  if (/^(assets\/|fotos gatos\/|fotos%20gatos\/)/i.test(trimmed)) {
+    try { return encodeURI(decodeURI(trimmed)); } catch { return encodeURI(trimmed); }
+  }
 
   // Prevenção contra injeção de esquemas maliciosos (javascript:, data:text/html, etc.)
-  if (!/^https?:\/\/|^data:image\/|^assets\//i.test(trimmed)) {
-    return "assets/logo-mansao-dos-cats.jpg";
+  if (!/^https?:\/\/|^data:image\//i.test(trimmed)) {
+    return defaultLocal || "assets/logo-mansao-dos-cats.jpg";
+  }
+
+  // Se for link de página do GitHub (github.com/.../blob/... -> raw.githubusercontent.com/...)
+  const ghBlobMatch = trimmed.match(/^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/(.+)$/i);
+  if (ghBlobMatch) {
+    return `https://raw.githubusercontent.com/${ghBlobMatch[1]}/${ghBlobMatch[2]}/${ghBlobMatch[3]}`;
   }
 
   // Se já for imagem direta i.ibb.co
@@ -53,10 +136,16 @@ function formatPhotoUrl(url) {
     return trimmed;
   }
 
-  // Se for link do ImgBB (ex: https://ibb.co/5gFjLrcH)
+  // Se for link de página do ImgBB (ex: https://ibb.co/5gFjLrcH)
   const ibbMatch = trimmed.match(/ibb\.co\/([a-zA-Z0-9]+)/);
-  if (ibbMatch && ibbMatch[1] && IMGBB_DIRECT_MAP[ibbMatch[1]]) {
-    return IMGBB_DIRECT_MAP[ibbMatch[1]];
+  if (ibbMatch && ibbMatch[1]) {
+    if (IMGBB_DIRECT_MAP[ibbMatch[1]]) {
+      return IMGBB_DIRECT_MAP[ibbMatch[1]];
+    }
+    // Link ibb.co sem "i." é uma página HTML, não uma imagem direta — usa a foto local do GitHub pelo nome do gatinho!
+    if (defaultLocal) {
+      return defaultLocal;
+    }
   }
 
   // Se for link do Google Drive (file/d/... ou id=...)
@@ -441,7 +530,7 @@ function renderCatsGrid(list) {
     return `
       <article class="cat-card" data-cat-id="${cat.id}">
         <div class="cat-card-media">
-          <img src="${safePhoto}" alt="${safeName}" class="cat-img" loading="lazy" onerror="this.src='assets/logo-mansao-dos-cats.jpg'">
+          <img src="${safePhoto}" alt="${safeName}" class="cat-img" loading="lazy" onload="handleCatImageLoad(this, ${cat.id})" onerror="handleCatImageError(this, ${cat.id})">
           <span class="cat-status-badge aguardando">
             <i class="fa-solid fa-gift"></i> ${giftsCount > 0 ? `${giftsCount} presente${giftsCount > 1 ? 's' : ''} ganho${giftsCount > 1 ? 's' : ''}` : 'Aguardando Noel 🎁'}
           </span>
@@ -1110,34 +1199,53 @@ function drawCatPhotoWithFallback(ctx, cx, cy, radius, photoUrl, catName) {
   ctx.fill();
   ctx.restore();
 
-  const catImg = new Image();
-  if (!photoUrl.startsWith("data:") && !window.location.protocol.startsWith("file:")) {
-    catImg.crossOrigin = "anonymous";
+  const fallbackQueue = [photoUrl, ...getLocalPhotoCandidates(catName)].filter(
+    (u, idx, arr) => u && u !== "assets/logo-mansao-dos-cats.jpg" && arr.indexOf(u) === idx
+  );
+
+  function tryLoadIndex(idx) {
+    if (idx >= fallbackQueue.length) {
+      drawVectorCatAvatar(ctx, cx, cy, radius, catName);
+      return;
+    }
+
+    const src = fallbackQueue[idx];
+    const catImg = new Image();
+    if (/^https?:\/\//i.test(src) && !window.location.protocol.startsWith("file:")) {
+      catImg.crossOrigin = "anonymous";
+    }
+
+    catImg.onload = () => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius - 6, 0, Math.PI * 2);
+      ctx.clip();
+
+      // Crop centralizado (cover) para não distorcer fotos retangulares
+      const side = Math.min(catImg.naturalWidth || catImg.width, catImg.naturalHeight || catImg.height);
+      const sx = ((catImg.naturalWidth || catImg.width) - side) / 2;
+      const sy = ((catImg.naturalHeight || catImg.height) - side) / 2;
+      ctx.drawImage(catImg, sx, sy, side, side, cx - radius, cy - radius, radius * 2, radius * 2);
+      ctx.restore();
+
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 12;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Gorrinho de Papai Noel vetorial na borda superior da foto
+      drawSantaHat(ctx, cx - radius * 0.52, cy - radius * 0.72, 1.05);
+    };
+
+    catImg.onerror = () => {
+      tryLoadIndex(idx + 1);
+    };
+
+    catImg.src = src;
   }
 
-  catImg.onload = () => {
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius - 6, 0, Math.PI * 2);
-    ctx.clip();
-    ctx.drawImage(catImg, cx - radius, cy - radius, radius * 2, radius * 2);
-    ctx.restore();
-
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 12;
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Gorrinho de Papai Noel vetorial na borda superior da foto
-    drawSantaHat(ctx, cx - radius * 0.52, cy - radius * 0.72, 1.05);
-  };
-
-  catImg.onerror = () => {
-    drawVectorCatAvatar(ctx, cx, cy, radius, catName);
-  };
-
-  catImg.src = photoUrl;
+  tryLoadIndex(0);
 }
 
 function drawVectorCatAvatar(ctx, cx, cy, radius, catName) {
@@ -1643,13 +1751,8 @@ function parseCsvText(csv) {
       .map(t => t.trim())
       .filter(t => t.length > 0);
 
-    // Resolver foto (ImgBB, Google Drive ou local)
-    let foto = formatPhotoUrl(fotoRaw);
-    if (!foto || foto === "assets/logo-mansao-dos-cats.jpg") {
-      if (nome.toLowerCase().includes("norton")) {
-        foto = "assets/gatos/Norton.png";
-      }
-    }
+    // Resolver foto (ImgBB direto, Google Drive, GitHub ou pastas locais fotos gatos/ e assets/gatos/)
+    const foto = formatPhotoUrl(fotoRaw, nome);
 
     // Padrinhos preenchidos diretamente na planilha (caso a Fernanda adicione lá)
     let sheetSponsors = [];
