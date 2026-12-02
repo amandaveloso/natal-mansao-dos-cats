@@ -11,9 +11,20 @@
 // Planilha Oficial da Campanha:
 const GOOGLE_SHEETS_CSV_URL = "https://docs.google.com/spreadsheets/d/1vAGwYnNTb5Moai2OmlGK8pNMdQvZbxtlDKEPJ9Ly_2s/gviz/tq?tqx=out:csv";
 
-// Armazenamento Oficial em Nuvem dos Padrinhos (Supabase):
+// Armazenamento Oficial em Nuvem dos Padrinhos e Comprovantes Privados (Supabase):
 const SUPABASE_URL = "https://gjuuuknakxnjisgifhzn.supabase.co";
 const SUPABASE_KEY = "sb_publishable_7AXb42ptkywCM6k4BChrQw_1OUvEmbf";
+const SUPABASE_RECEIPTS_BUCKET = "comprovantes";
+const MAX_RECEIPT_BYTES = 5 * 1024 * 1024; // 5 MB
+const ALLOWED_RECEIPT_TYPES = {
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "image/heic": "heic",
+  "image/heif": "heif",
+  "application/pdf": "pdf"
+};
 
 // Helper de Higienização de Segurança (Prevenção contra XSS)
 function escapeHtml(str) {
@@ -369,7 +380,7 @@ document.addEventListener("DOMContentLoaded", () => {
 async function syncSponsorsFromCloud() {
   if (!SUPABASE_URL || !SUPABASE_KEY) return;
   try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/sponsors?select=*&order=created_at.desc`, {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/sponsors?select=cat_key,sponsor_name,gift,created_at&order=created_at.desc`, {
       headers: {
         "apikey": SUPABASE_KEY,
         "Authorization": `Bearer ${SUPABASE_KEY}`
@@ -425,15 +436,87 @@ function sanitizeSponsorField(value, maxLen = 80, fallback = "") {
   return cleaned || fallback;
 }
 
+// Determinar MIME type e extensão seguros do arquivo de comprovante
+function resolveReceiptFileMeta(file) {
+  if (!file) return null;
+  const rawType = (file.type || "").toLowerCase().trim();
+  if (ALLOWED_RECEIPT_TYPES[rawType]) {
+    const normalizedType = rawType === "image/jpg" ? "image/jpeg" : rawType;
+    return { contentType: normalizedType, ext: ALLOWED_RECEIPT_TYPES[rawType] };
+  }
+  const extMatch = (file.name || "").toLowerCase().match(/\.([a-z0-9]+)$/);
+  const ext = extMatch ? extMatch[1] : "";
+  const extToMime = {
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    png: "image/png",
+    webp: "image/webp",
+    heic: "image/heic",
+    heif: "image/heif",
+    pdf: "application/pdf"
+  };
+  if (extToMime[ext]) {
+    return { contentType: extToMime[ext], ext: ext === "jpeg" ? "jpg" : ext };
+  }
+  return null;
+}
+
+// Enviar comprovante de Pix para o bucket PRIVADO 'comprovantes' no Supabase Storage
+async function uploadReceiptToSupabase(catKey, file) {
+  if (!SUPABASE_URL || !SUPABASE_KEY || !file) {
+    throw new Error("Arquivo do comprovante ausente.");
+  }
+
+  const meta = resolveReceiptFileMeta(file);
+  if (!meta) {
+    throw new Error("Formato inválido. Envie uma foto (JPG, PNG, WEBP, HEIC) ou PDF.");
+  }
+  if (file.size > MAX_RECEIPT_BYTES) {
+    throw new Error("Arquivo muito grande. O tamanho máximo é 5 MB.");
+  }
+
+  const catSlug = sanitizeSponsorField(catKey, 40, "gatinho")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "") || "gatinho";
+
+  const randomHex = Array.from(crypto.getRandomValues(new Uint8Array(6)))
+    .map(b => b.toString(16).padStart(2, "0"))
+    .join("");
+  const storagePath = `${catSlug}/${Date.now()}_${randomHex}.${meta.ext}`;
+
+  const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${SUPABASE_RECEIPTS_BUCKET}/${storagePath}`, {
+    method: "POST",
+    headers: {
+      "apikey": SUPABASE_KEY,
+      "Authorization": `Bearer ${SUPABASE_KEY}`,
+      "Content-Type": meta.contentType,
+      "x-upsert": "false"
+    },
+    body: file
+  });
+
+  if (!res.ok) {
+    let errText = "";
+    try { errText = await res.text(); } catch {}
+    console.warn("Falha no upload do comprovante:", res.status, errText);
+    throw new Error("Não foi possível enviar o comprovante agora. Tente novamente em instantes.");
+  }
+
+  return storagePath;
+}
+
 // Salvar apadrinhamento no Supabase (visível em tempo real em todos os celulares e computadores)
-async function saveSponsorshipToCloud(catKey, newSponsor) {
-  if (!SUPABASE_URL || !SUPABASE_KEY) return;
+async function saveSponsorshipToCloud(catKey, newSponsor, receiptPath = null) {
+  if (!SUPABASE_URL || !SUPABASE_KEY) return { ok: false };
 
   const cleanCatKey = sanitizeSponsorField(catKey, 60).toLowerCase();
   const isKnownCat = catsList.some(c => c.name.toLowerCase().trim() === cleanCatKey);
   if (!cleanCatKey || !isKnownCat) {
     console.warn("Tentativa de envio para gatinho inválido bloqueada:", cleanCatKey);
-    return;
+    return { ok: false };
   }
 
   const cleanSponsor = {
@@ -450,7 +533,16 @@ async function saveSponsorshipToCloud(catKey, newSponsor) {
     localMap[cleanCatKey].unshift(cleanSponsor);
     localStorage.setItem("mansao_cats_sponsors_map", JSON.stringify(localMap));
 
-    // 2. Inserir linha diretamente no banco Supabase
+    // 2. Inserir linha diretamente no banco Supabase (com referência ao comprovante privado)
+    const payload = {
+      cat_key: cleanCatKey,
+      sponsor_name: cleanSponsor.name,
+      gift: cleanSponsor.gift
+    };
+    if (receiptPath) {
+      payload.receipt_path = receiptPath;
+    }
+
     const res = await fetch(`${SUPABASE_URL}/rest/v1/sponsors`, {
       method: "POST",
       headers: {
@@ -459,20 +551,19 @@ async function saveSponsorshipToCloud(catKey, newSponsor) {
         "Content-Type": "application/json",
         "Prefer": "return=representation"
       },
-      body: JSON.stringify({
-        cat_key: cleanCatKey,
-        sponsor_name: cleanSponsor.name,
-        gift: cleanSponsor.gift
-      })
+      body: JSON.stringify(payload)
     });
 
     if (res.ok) {
       console.log(`✅ Apadrinhamento de ${cleanSponsor.name} para ${cleanCatKey} salvo no Supabase!`);
+      return { ok: true };
     } else {
       console.warn("Aviso ao salvar no Supabase:", res.status);
+      return { ok: false, status: res.status };
     }
   } catch (err) {
     console.warn("Erro ao enviar padrinho para o Supabase (salvo localmente):", err);
+    return { ok: false };
   }
 }
 
@@ -763,6 +854,150 @@ function setupEventListeners() {
   document.getElementById("btn-download-supporter")?.addEventListener("click", downloadSupporterCard);
   document.getElementById("btn-copy-campaign-text")?.addEventListener("click", copyCampaignGeneralText);
   document.getElementById("share-campaign-close")?.addEventListener("click", closeShareCampaignModal);
+
+  // Upload do Comprovante (Passo 3)
+  setupReceiptUpload();
+}
+
+// =================================================================
+// UPLOAD DE COMPROVANTE DO PIX (PASSO 3 -> SUPABASE STORAGE PRIVADO)
+// =================================================================
+function setupReceiptUpload() {
+  const dropzone = document.getElementById("receipt-upload-zone");
+  const fileInput = document.getElementById("receipt-file-input");
+  const changeBtn = document.getElementById("btn-change-receipt");
+
+  if (!dropzone || !fileInput) return;
+
+  dropzone.addEventListener("click", () => fileInput.click());
+  dropzone.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      fileInput.click();
+    }
+  });
+
+  changeBtn?.addEventListener("click", () => fileInput.click());
+
+  fileInput.addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) handleReceiptFileSelected(file);
+  });
+
+  ["dragenter", "dragover"].forEach(evtName => {
+    dropzone.addEventListener(evtName, (e) => {
+      e.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+  });
+
+  ["dragleave", "drop"].forEach(evtName => {
+    dropzone.addEventListener(evtName, (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+    });
+  });
+
+  dropzone.addEventListener("drop", (e) => {
+    const file = e.dataTransfer?.files && e.dataTransfer.files[0];
+    if (file) handleReceiptFileSelected(file);
+  });
+}
+
+function setReceiptStatus(message, type = "error") {
+  const statusEl = document.getElementById("receipt-upload-status");
+  if (!statusEl) return;
+  if (!message) {
+    statusEl.textContent = "";
+    statusEl.className = "receipt-status-msg hidden";
+    return;
+  }
+  statusEl.textContent = message;
+  statusEl.className = `receipt-status-msg ${type}`;
+}
+
+function formatFileSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function resetReceiptUploadState() {
+  if (currentSponsorship.receiptPreviewUrl && currentSponsorship.receiptPreviewUrl.startsWith("blob:")) {
+    URL.revokeObjectURL(currentSponsorship.receiptPreviewUrl);
+  }
+  currentSponsorship.receiptFile = null;
+  currentSponsorship.receiptPreviewUrl = null;
+
+  const fileInput = document.getElementById("receipt-file-input");
+  const dropzone = document.getElementById("receipt-upload-zone");
+  const previewBox = document.getElementById("receipt-preview-box");
+  const previewImg = document.getElementById("receipt-preview-img");
+  const previewPdf = document.getElementById("receipt-preview-pdf");
+  const finishBtn = document.getElementById("btn-finish-sponsorship");
+
+  if (fileInput) fileInput.value = "";
+  if (dropzone) dropzone.classList.remove("hidden");
+  if (previewBox) previewBox.classList.add("hidden");
+  if (previewImg) {
+    previewImg.src = "";
+    previewImg.classList.add("hidden");
+  }
+  if (previewPdf) previewPdf.classList.add("hidden");
+  if (finishBtn) {
+    finishBtn.disabled = true;
+    finishBtn.innerHTML = `<i class="fa-solid fa-paper-plane"></i> Enviar e Emitir Certificado 🎉`;
+  }
+  setReceiptStatus("");
+}
+
+function handleReceiptFileSelected(file) {
+  setReceiptStatus("");
+  const meta = resolveReceiptFileMeta(file);
+  if (!meta) {
+    setReceiptStatus("Formato não aceito. Selecione uma imagem (JPG, PNG, WEBP, HEIC) ou PDF.", "error");
+    return;
+  }
+  if (file.size > MAX_RECEIPT_BYTES) {
+    setReceiptStatus("O arquivo passou de 5 MB. Tente enviar um print mais leve!", "error");
+    return;
+  }
+
+  if (currentSponsorship.receiptPreviewUrl && currentSponsorship.receiptPreviewUrl.startsWith("blob:")) {
+    URL.revokeObjectURL(currentSponsorship.receiptPreviewUrl);
+  }
+
+  currentSponsorship.receiptFile = file;
+
+  const dropzone = document.getElementById("receipt-upload-zone");
+  const previewBox = document.getElementById("receipt-preview-box");
+  const previewImg = document.getElementById("receipt-preview-img");
+  const previewPdf = document.getElementById("receipt-preview-pdf");
+  const nameEl = document.getElementById("receipt-file-name");
+  const sizeEl = document.getElementById("receipt-file-size");
+  const finishBtn = document.getElementById("btn-finish-sponsorship");
+
+  if (nameEl) nameEl.textContent = file.name || "comprovante";
+  if (sizeEl) sizeEl.textContent = formatFileSize(file.size);
+
+  if (meta.contentType === "application/pdf") {
+    currentSponsorship.receiptPreviewUrl = null;
+    previewImg?.classList.add("hidden");
+    previewPdf?.classList.remove("hidden");
+  } else {
+    const objUrl = URL.createObjectURL(file);
+    currentSponsorship.receiptPreviewUrl = objUrl;
+    if (previewImg) {
+      previewImg.src = objUrl;
+      previewImg.classList.remove("hidden");
+    }
+    previewPdf?.classList.add("hidden");
+  }
+
+  dropzone?.classList.add("hidden");
+  previewBox?.classList.remove("hidden");
+  if (finishBtn) finishBtn.disabled = false;
+  showToast("Comprovante anexado! Agora clique em Enviar e Emitir Certificado 🎉");
 }
 
 // =================================================================
@@ -773,8 +1008,7 @@ function openSponsorModal(catId) {
   if (!cat) return;
 
   currentSponsorship.cat = cat;
-  currentSponsorship.receiptFile = null;
-  currentSponsorship.receiptPreviewUrl = null;
+  resetReceiptUploadState();
 
   // Atualizar Mini Header do Modal
   document.getElementById("modal-cat-photo").src = cat.photo;
@@ -899,63 +1133,73 @@ function renderQrCode(text) {
 }
 
 // =================================================================
-// 5. FINALIZAÇÃO DO APADRINHAMENTO
+// 5. FINALIZAÇÃO DO APADRINHAMENTO (UPLOAD PRIVADO + SUPABASE)
 // =================================================================
-function finishSponsorship() {
+let isSubmittingSponsorship = false;
+
+async function finishSponsorship() {
+  if (isSubmittingSponsorship) return;
+
   const cat = currentSponsorship.cat;
-  if (cat) {
-    if (!Array.isArray(cat.sponsors)) cat.sponsors = [];
+  if (!cat) return;
+
+  if (!currentSponsorship.receiptFile) {
+    setReceiptStatus("Por favor, anexe o print ou PDF do comprovante do Pix para liberar o Certificado.", "error");
+    showToast("Anexe o comprovante do Pix primeiro! 📎");
+    return;
+  }
+
+  const finishBtn = document.getElementById("btn-finish-sponsorship");
+  const backBtn = document.getElementById("btn-backto-step-2");
+  isSubmittingSponsorship = true;
+
+  if (finishBtn) {
+    finishBtn.disabled = true;
+    finishBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Enviando comprovante...`;
+  }
+  if (backBtn) backBtn.disabled = true;
+  setReceiptStatus("Enviando seu comprovante com segurança...", "info");
+
+  const catKey = cat.name.toLowerCase().trim();
+
+  try {
+    // 1. Subir comprovante para o bucket PRIVADO 'comprovantes' no Supabase Storage
+    const receiptPath = await uploadReceiptToSupabase(catKey, currentSponsorship.receiptFile);
+
+    // 2. Registrar padrinho na tabela 'sponsors' vinculado ao comprovante
     const newSponsor = {
-      name: currentSponsorship.sponsorName || "Padrinho Noel Anônimo",
-      gift: currentSponsorship.giftName || "Presente de Natal"
+      name: sanitizeSponsorField(currentSponsorship.sponsorName, 80, "Padrinho Noel Anônimo"),
+      gift: sanitizeSponsorField(currentSponsorship.giftName, 80, "Presente de Natal")
     };
+
+    const saveResult = await saveSponsorshipToCloud(catKey, newSponsor, receiptPath);
+    if (!saveResult.ok && saveResult.status === 400) {
+      throw new Error("Muitas solicitações seguidas. Aguarde 1 minutinho e tente novamente.");
+    }
+
+    if (!Array.isArray(cat.sponsors)) cat.sponsors = [];
     cat.sponsors.unshift(newSponsor);
     cat.sponsorsCount = cat.sponsors.length;
-
-    const catKey = cat.name.toLowerCase().trim();
-
-    // Preservar padrinhos associados ao nome do gatinho no armazenamento local
-    const savedSponsors = JSON.parse(localStorage.getItem("mansao_cats_sponsors_map") || "{}");
-    savedSponsors[catKey] = cat.sponsors;
-    localStorage.setItem("mansao_cats_sponsors_map", JSON.stringify(savedSponsors));
 
     saveCatsData();
     renderCatsGrid(catsList);
     updateStats();
 
-    // Sincronizar instantaneamente com a Nuvem (visível em todos os computadores e celulares)
-    saveSponsorshipToCloud(catKey, newSponsor);
-  }
-
-  // Registrar histórico da doação para a Área da Mansão (Comprovantes)
-  const donationRecord = {
-    id: "don_" + Date.now(),
-    date: new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }),
-    catName: cat ? cat.name : "Gatinho",
-    sponsorName: currentSponsorship.sponsorName || "Padrinho Noel Anônimo",
-    amount: currentSponsorship.amount || 15,
-    giftName: currentSponsorship.giftName || "Presente de Natal",
-    message: currentSponsorship.message || "",
-    hasReceipt: !!(currentSponsorship.receiptPreviewUrl || currentSponsorship.receiptFile),
-    receiptPreview: currentSponsorship.receiptPreviewUrl || null,
-    receiptName: currentSponsorship.receiptFile ? currentSponsorship.receiptFile.name : (currentSponsorship.receiptPreviewUrl ? "comprovante.png" : null)
-  };
-
-  try {
-    const log = JSON.parse(localStorage.getItem("mansao_donations_log") || "[]");
-    log.unshift(donationRecord);
-    if (log.length > 50) log.pop();
-    localStorage.setItem("mansao_donations_log", JSON.stringify(log));
+    closeSponsorModal();
+    openSuccessModal();
+    showToast("Comprovante enviado com sucesso! Obrigado pelo carinho! ❤️🐾");
   } catch (err) {
-    console.warn("Storage quota fallback:", err);
-    donationRecord.receiptPreview = null;
-    const log = JSON.parse(localStorage.getItem("mansao_donations_log") || "[]");
-    log.unshift(donationRecord);
-    localStorage.setItem("mansao_donations_log", JSON.stringify(log));
+    console.error("Erro ao finalizar apadrinhamento:", err);
+    setReceiptStatus(err.message || "Erro ao enviar comprovante. Tente novamente.", "error");
+    showToast("Ops! Não conseguimos enviar o comprovante. Tente novamente.");
+    if (finishBtn) {
+      finishBtn.disabled = false;
+      finishBtn.innerHTML = `<i class="fa-solid fa-paper-plane"></i> Tentar Enviar Novamente`;
+    }
+  } finally {
+    isSubmittingSponsorship = false;
+    if (backBtn) backBtn.disabled = false;
   }
-
-  closeSponsorModal();
-  openSuccessModal();
 }
 
 // =================================================================
@@ -1712,42 +1956,8 @@ function copyCampaignSiteLink() {
 }
 
 // =================================================================
-// 9. ENVIO DO COMPROVANTE DIRETO POR E-MAIL PARA A MANSÃO
+// 9. PARSER DA PLANILHA GOOGLE SHEETS (CSV RFC 4180)
 // =================================================================
-function handleSendEmailAndPrepare() {
-  sendReceiptByEmail();
-  const btn = document.getElementById("btn-action-send-email");
-  if (btn) {
-    btn.innerHTML = `<i class="fa-solid fa-circle-check"></i> E-mail Aberto! Anexe o print e envie`;
-    btn.style.background = "#10b981";
-  }
-  showToast("Abrindo seu aplicativo de e-mail com tudo pronto! 📬");
-}
-
-function sendReceiptByEmail() {
-  const catName = currentSponsorship.cat ? currentSponsorship.cat.name : "Gatinho";
-  const sponsorName = currentSponsorship.sponsorName || "Padrinho";
-  const amount = (currentSponsorship.amount || 15).toFixed(2).replace('.', ',');
-  const giftName = currentSponsorship.giftName || "Presente de Natal";
-
-  const email = "padrinhogatos@gmail.com";
-  const subject = encodeURIComponent(`[Comprovante de Apadrinhamento] Natal - ${catName} (${sponsorName})`);
-  const body = encodeURIComponent(
-    `Olá Fernanda e equipe da Mansão dos Cats! ❤️🐾\n\n` +
-    `Acabei de fazer o Pix para apadrinhar o(a) ${catName} na Campanha de Natal!\n\n` +
-    `📋 Detalhes do Apadrinhamento:\n` +
-    `• Padrinho: ${sponsorName}\n` +
-    `• Gatinho: ${catName}\n` +
-    `• Presente: ${giftName}\n` +
-    `• Valor do Pix: R$ ${amount}\n` +
-    (currentSponsorship.message ? `• Mensagem: "${currentSponsorship.message}"\n\n` : `\n`) +
-    `Estou anexando meu comprovante de pagamento Pix neste e-mail.\n\n` +
-    `Muito amor e carinho para todos os gatinhos da Mansão! 🎅🐾`
-  );
-
-  window.location.href = `mailto:${email}?subject=${subject}&body=${body}`;
-}
-
 function parseCsvText(csv) {
   if (!csv || typeof csv !== "string") return [];
 
