@@ -716,6 +716,20 @@
     </div>
   </div>
 
+  <!-- Lightbox de Visualização Expandida da Foto do Gatinho -->
+  <div id="photo-lightbox" class="photo-lightbox hidden" onclick="if(event.target === this) closePhotoLightbox()">
+    <button class="lightbox-close-btn" onclick="closePhotoLightbox()" aria-label="Fechar foto">
+      <i class="fa-solid fa-xmark"></i>
+    </button>
+    <div class="lightbox-content">
+      <img id="lightbox-img" src="" alt="Foto do gatinho">
+      <div class="lightbox-caption">
+        <strong id="lightbox-cat-name"></strong>
+        <span id="lightbox-cat-age"></span>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification -->
   <div id="toast" class="toast hidden">
     <i class="fa-solid fa-circle-check toast-icon"></i>

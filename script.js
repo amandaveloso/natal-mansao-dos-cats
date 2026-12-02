@@ -92,22 +92,16 @@ function handleCatImageError(imgEl, catId) {
   }
 }
 
-// Quando uma foto carrega com sucesso, atualiza cat.photo e ajusta enquadramento para fotos panorâmicas
+// Quando uma foto carrega com sucesso, atualiza cat.photo e aplica o fundo desfocado harmônico no card
 function handleCatImageLoad(imgEl, catId) {
   if (!imgEl || !imgEl.getAttribute("src")) return;
   const loadedSrc = imgEl.getAttribute("src");
   if (loadedSrc === "assets/logo-mansao-dos-cats.jpg") return;
 
-  // Ajuste inteligente de enquadramento para fotos muito largas (ex: 16:9 / panorâmicas)
-  if (imgEl.naturalWidth && imgEl.naturalHeight) {
-    const ratio = imgEl.naturalWidth / imgEl.naturalHeight;
-    if (ratio > 1.65) {
-      imgEl.style.objectPosition = "28% center";
-    } else if (ratio >= 1.15) {
-      imgEl.style.objectPosition = "center center";
-    } else {
-      imgEl.style.objectPosition = "center 22%";
-    }
+  const media = imgEl.closest(".cat-card-media");
+  if (media) {
+    const safeBgUrl = loadedSrc.replace(/["\\]/g, "\\$&");
+    media.style.setProperty("--cat-photo-bg", `url("${safeBgUrl}")`);
   }
 
   const cat = catsList.find(c => c.id === catId);
@@ -115,6 +109,39 @@ function handleCatImageLoad(imgEl, catId) {
     cat.photo = loadedSrc;
   }
 }
+
+// Lightbox de visualização expandida da foto inteira do gatinho
+function openPhotoLightbox(catId) {
+  const cat = catsList.find(c => c.id === catId);
+  if (!cat) return;
+
+  const lightbox = document.getElementById("photo-lightbox");
+  const img = document.getElementById("lightbox-img");
+  const nameEl = document.getElementById("lightbox-cat-name");
+  const ageEl = document.getElementById("lightbox-cat-age");
+  if (!lightbox || !img) return;
+
+  img.src = cat.photo || "assets/logo-mansao-dos-cats.jpg";
+  img.alt = cat.name;
+  if (nameEl) nameEl.textContent = cat.name;
+  if (ageEl) ageEl.textContent = cat.age || "";
+
+  lightbox.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+}
+
+function closePhotoLightbox() {
+  const lightbox = document.getElementById("photo-lightbox");
+  if (!lightbox || lightbox.classList.contains("hidden")) return;
+  lightbox.classList.add("hidden");
+  document.body.style.overflow = "auto";
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    closePhotoLightbox();
+  }
+});
 
 // Helper para converter links do Google Drive, GitHub, ImgBB e arquivos locais para imagem direta com validação de protocolo
 function formatPhotoUrl(url, catName = "") {
@@ -529,7 +556,7 @@ function renderCatsGrid(list) {
       sponsorsHtml = `
         <div class="cat-sponsors-section">
           <div class="sponsor-chip-empty">
-            <span>✨ Seja o 1º Padrinho Noel do ${escapeHtml(cat.name)}!</span>
+            <span>✨ Seja o 1º Padrinho Noel de ${escapeHtml(cat.name)}!</span>
           </div>
         </div>
       `;
@@ -542,12 +569,13 @@ function renderCatsGrid(list) {
 
     return `
       <article class="cat-card" data-cat-id="${cat.id}">
-        <div class="cat-card-media">
+        <div class="cat-card-media" onclick="openPhotoLightbox(${cat.id})" title="Clique para ver a foto inteira de ${safeName}">
           <img src="${safePhoto}" alt="${safeName}" class="cat-img" loading="lazy" onload="handleCatImageLoad(this, ${cat.id})" onerror="handleCatImageError(this, ${cat.id})">
           <span class="cat-status-badge aguardando">
             <i class="fa-solid fa-gift"></i> ${giftsCount > 0 ? `${giftsCount} presente${giftsCount > 1 ? 's' : ''} ganho${giftsCount > 1 ? 's' : ''}` : 'Aguardando Noel 🎁'}
           </span>
           <span class="cat-santa-hat-icon" title="Espírito de Natal">🎅</span>
+          <span class="cat-zoom-hint"><i class="fa-solid fa-magnifying-glass-plus"></i> Ver foto</span>
         </div>
 
         <div class="cat-card-body">
