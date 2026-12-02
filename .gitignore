@@ -3,3 +3,9 @@ node_modules/
 .DS_Store
 Thumbs.db
 *.log
+
+# Variáveis de ambiente, chaves e credenciais (Segurança)
+.env
+.env.*
+*.pem
+credentials.json

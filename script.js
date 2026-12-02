@@ -414,16 +414,40 @@ async function syncSponsorsFromCloud() {
   }
 }
 
+// Sanitização de campos enviados ao banco de dados (tamanho e caracteres de controle)
+function sanitizeSponsorField(value, maxLen = 80, fallback = "") {
+  if (typeof value !== "string") return fallback;
+  const cleaned = value
+    .replace(/[\u0000-\u001F\u007F]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLen);
+  return cleaned || fallback;
+}
+
 // Salvar apadrinhamento no Supabase (visível em tempo real em todos os celulares e computadores)
 async function saveSponsorshipToCloud(catKey, newSponsor) {
   if (!SUPABASE_URL || !SUPABASE_KEY) return;
+
+  const cleanCatKey = sanitizeSponsorField(catKey, 60).toLowerCase();
+  const isKnownCat = catsList.some(c => c.name.toLowerCase().trim() === cleanCatKey);
+  if (!cleanCatKey || !isKnownCat) {
+    console.warn("Tentativa de envio para gatinho inválido bloqueada:", cleanCatKey);
+    return;
+  }
+
+  const cleanSponsor = {
+    name: sanitizeSponsorField(newSponsor?.name, 80, "Padrinho Noel"),
+    gift: sanitizeSponsorField(newSponsor?.gift, 80, "Presente de Natal")
+  };
+
   try {
     // 1. Manter no cache local imediatamente (feedback instantâneo sem delay)
     const localMap = JSON.parse(localStorage.getItem("mansao_cats_sponsors_map") || "{}");
-    if (!Array.isArray(localMap[catKey])) {
-      localMap[catKey] = [];
+    if (!Array.isArray(localMap[cleanCatKey])) {
+      localMap[cleanCatKey] = [];
     }
-    localMap[catKey].unshift(newSponsor);
+    localMap[cleanCatKey].unshift(cleanSponsor);
     localStorage.setItem("mansao_cats_sponsors_map", JSON.stringify(localMap));
 
     // 2. Inserir linha diretamente no banco Supabase
@@ -436,14 +460,14 @@ async function saveSponsorshipToCloud(catKey, newSponsor) {
         "Prefer": "return=representation"
       },
       body: JSON.stringify({
-        cat_key: catKey,
-        sponsor_name: newSponsor.name,
-        gift: newSponsor.gift || "Presente de Natal"
+        cat_key: cleanCatKey,
+        sponsor_name: cleanSponsor.name,
+        gift: cleanSponsor.gift
       })
     });
 
     if (res.ok) {
-      console.log(`✅ Apadrinhamento de ${newSponsor.name} para ${catKey} salvo no Supabase!`);
+      console.log(`✅ Apadrinhamento de ${cleanSponsor.name} para ${cleanCatKey} salvo no Supabase!`);
     } else {
       console.warn("Aviso ao salvar no Supabase:", res.status);
     }
@@ -638,7 +662,6 @@ function setupEventListeners() {
   const filterPills = document.querySelectorAll(".filter-pills .pill");
   filterPills.forEach(pill => {
     pill.addEventListener("click", () => {
-      if (pill.classList.contains("pill-import")) return; // Botão de importação
       filterPills.forEach(p => p.classList.remove("active"));
       pill.classList.add("active");
       const filter = pill.getAttribute("data-filter");
@@ -1869,17 +1892,6 @@ function parseCsvRFC4180(text) {
   }
 
   return rows;
-}
-
-function resetCatsToDefaults() {
-  if (confirm("Deseja restaurar a lista inicial com contadores zerados?")) {
-    catsList = defaultCatsData.map(c => ({ ...c, sponsorsCount: 0, sponsors: [] }));
-    saveCatsData();
-    renderCatsGrid(catsList);
-    updateStats();
-    closeCsvImporterModal();
-    showToast("Dados restaurados para o padrão inicial! 🐾");
-  }
 }
 
 // =================================================================

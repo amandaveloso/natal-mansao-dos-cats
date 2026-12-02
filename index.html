@@ -14,12 +14,12 @@
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
   
   <!-- Font Awesome Icons -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0" crossorigin="anonymous" referrerpolicy="no-referrer">
 
   <!-- Canvas Confetti, QRCode.js & PapaParse -->
-  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js" integrity="sha384-HAH79XdRvHr6axVGh4xQWVCp14kcd32bNk4Xu0sHDHtFQ42n6BAM8ykvB47dGz6D" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js" integrity="sha384-D/t0ZMqQW31H3az8ktEiNb39wyKnS82iFY52QPACM+IjKW3jDUhyIgh2PApRqJZs" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 
   <link rel="stylesheet" href="style.css">
 </head>
@@ -452,14 +452,14 @@
             <label for="sponsor-name-input">
               <i class="fa-solid fa-signature"></i> Seu Nome ou Apelido (para o Certificado):
             </label>
-            <input type="text" id="sponsor-name-input" placeholder="Ex: Amanda Silva, Tia Carol, etc." required>
+            <input type="text" id="sponsor-name-input" maxlength="80" placeholder="Ex: Amanda Silva, Tia Carol, etc." required>
           </div>
 
           <div class="form-group">
             <label for="sponsor-message-input">
               <i class="fa-solid fa-comment-heart"></i> Mensagem de carinho para o gatinho (opcional):
             </label>
-            <input type="text" id="sponsor-message-input" placeholder="Ex: Feliz Natal, coisa linda! Que você ganhe um lar em breve! ❤️">
+            <input type="text" id="sponsor-message-input" maxlength="200" placeholder="Ex: Feliz Natal, coisa linda! Que você ganhe um lar em breve! ❤️">
           </div>
         </div>
 
@@ -684,7 +684,7 @@
           <label for="supporter-name-input" style="font-weight: 800; color: #124d56; font-size: 0.95rem; display: block; margin-bottom: 6px;">
             <i class="fa-solid fa-signature"></i> Digite seu Nome para personalizar o seu Card de Apoio:
           </label>
-          <input type="text" id="supporter-name-input" placeholder="Ex: Amanda Silva, Lucas, etc." oninput="renderSupporterCardCanvas()" style="width: 100%; padding: 12px 16px; border: 2px solid #bcebf1; border-radius: 12px; font-size: 1rem; outline: none;">
+          <input type="text" id="supporter-name-input" maxlength="80" placeholder="Ex: Amanda Silva, Lucas, etc." oninput="renderSupporterCardCanvas()" style="width: 100%; padding: 12px 16px; border: 2px solid #bcebf1; border-radius: 12px; font-size: 1rem; outline: none;">
         </div>
 
         <!-- Preview do Card de Apoio Canvas (Stories 9:16) -->
