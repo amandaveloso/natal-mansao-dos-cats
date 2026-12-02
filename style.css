@@ -683,7 +683,8 @@ section {
 .cat-card-media {
   position: relative;
   width: 100%;
-  height: 250px;
+  aspect-ratio: 8 / 9;
+  min-height: 320px;
   overflow: hidden;
   background: #d4f4f7;
 }
@@ -692,6 +693,7 @@ section {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: center 22%;
   transition: transform 0.5s ease;
 }
 

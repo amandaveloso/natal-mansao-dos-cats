@@ -92,11 +92,24 @@ function handleCatImageError(imgEl, catId) {
   }
 }
 
-// Quando uma foto de fallback carrega com sucesso, atualiza cat.photo para o modal e certificado usarem a URL certa
+// Quando uma foto carrega com sucesso, atualiza cat.photo e ajusta enquadramento para fotos panorâmicas
 function handleCatImageLoad(imgEl, catId) {
   if (!imgEl || !imgEl.getAttribute("src")) return;
   const loadedSrc = imgEl.getAttribute("src");
   if (loadedSrc === "assets/logo-mansao-dos-cats.jpg") return;
+
+  // Ajuste inteligente de enquadramento para fotos muito largas (ex: 16:9 / panorâmicas)
+  if (imgEl.naturalWidth && imgEl.naturalHeight) {
+    const ratio = imgEl.naturalWidth / imgEl.naturalHeight;
+    if (ratio > 1.65) {
+      imgEl.style.objectPosition = "28% center";
+    } else if (ratio >= 1.15) {
+      imgEl.style.objectPosition = "center center";
+    } else {
+      imgEl.style.objectPosition = "center 22%";
+    }
+  }
+
   const cat = catsList.find(c => c.id === catId);
   if (cat && cat.photo !== loadedSrc) {
     cat.photo = loadedSrc;
@@ -1221,10 +1234,12 @@ function drawCatPhotoWithFallback(ctx, cx, cy, radius, photoUrl, catName) {
       ctx.arc(cx, cy, radius - 6, 0, Math.PI * 2);
       ctx.clip();
 
-      // Crop centralizado (cover) para não distorcer fotos retangulares
-      const side = Math.min(catImg.naturalWidth || catImg.width, catImg.naturalHeight || catImg.height);
-      const sx = ((catImg.naturalWidth || catImg.width) - side) / 2;
-      const sy = ((catImg.naturalHeight || catImg.height) - side) / 2;
+      // Crop inteligente (cover) com foco superior em fotos verticais para não cortar a cabecinha dos gatinhos
+      const imgW = catImg.naturalWidth || catImg.width;
+      const imgH = catImg.naturalHeight || catImg.height;
+      const side = Math.min(imgW, imgH);
+      const sx = imgW > imgH ? (imgW - side) * (imgW / imgH > 1.65 ? 0.25 : 0.5) : 0;
+      const sy = imgH > imgW ? (imgH - side) * 0.22 : 0;
       ctx.drawImage(catImg, sx, sy, side, side, cx - radius, cy - radius, radius * 2, radius * 2);
       ctx.restore();
 
