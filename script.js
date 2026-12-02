@@ -1679,7 +1679,7 @@ function copyCampaignGeneralText() {
     `👉 Chave Pix: padrinhogatos@gmail.com\n` +
     `👉 Titular da Conta: FERNANDA GAGLIANO ALVES\n` +
     `👉 Instagram Oficial: @mansaodoscats\n\n` +
-    `Toque no link da bio para escolher o seu gatinho e apadrinhar! 🐾✨\n\n` +
+    `Acesse https://natal-mansao-dos-cats.vercel.app/ para escolher o seu gatinho e apadrinhar! 🐾✨\n\n` +
     `#MansaoDosCats #Guaruja #NatalPet #EuApoio #ApadrinheUmGatinho #AdoteNaoCompre`;
   copyText(text);
 }
