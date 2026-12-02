@@ -132,9 +132,10 @@ function openPhotoLightbox(catId) {
   const ageEl = document.getElementById("lightbox-cat-age");
   if (!lightbox || !img) return;
 
+  const displayName = getCatDisplayName(cat);
   img.src = cat.photo || "assets/logo-mansao-dos-cats.jpg";
-  img.alt = cat.name;
-  if (nameEl) nameEl.textContent = cat.name;
+  img.alt = displayName;
+  if (nameEl) nameEl.textContent = (cat.isUnnamed && !cat.chosenName) ? "✨ Aguardando seu nome!" : displayName;
   if (ageEl) ageEl.textContent = cat.age || "";
 
   lightbox.classList.remove("hidden");
@@ -354,10 +355,26 @@ let currentSponsorship = {
   giftName: "Sachê Delícia de Natal",
   amount: 15.00,
   sponsorName: "",
+  chosenName: "",
   message: "",
   receiptFile: null,
   receiptPreviewUrl: null
 };
+
+// Nome de exibição do gatinho (considera gatinhos sem nome e batismo aprovado!)
+function getCatDisplayName(cat) {
+  if (!cat) return "Gatinho";
+  if (cat.isUnnamed) {
+    return cat.chosenName ? cat.chosenName : "Aguardando seu nome";
+  }
+  return cat.name;
+}
+
+function sortCatsAlphabetically(arr) {
+  return [...arr].sort((a, b) =>
+    getCatDisplayName(a).localeCompare(getCatDisplayName(b), "pt-BR", { sensitivity: "base" })
+  );
+}
 
 // =================================================================
 // 2. INICIALIZAÇÃO DA APLICAÇÃO & SINCRONIZAÇÃO EM TEMPO REAL
@@ -376,50 +393,75 @@ document.addEventListener("DOMContentLoaded", () => {
   fetchCatsFromGoogleSheets();
 });
 
-// Sincronização em tempo real dos Padrinhos com o Supabase (Cross-Device)
+// Sincronização em tempo real dos Padrinhos APROVADOS com o Supabase (Cross-Device)
 async function syncSponsorsFromCloud() {
   if (!SUPABASE_URL || !SUPABASE_KEY) return;
   try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/sponsors?select=cat_key,sponsor_name,gift,created_at&order=created_at.desc`, {
-      headers: {
-        "apikey": SUPABASE_KEY,
-        "Authorization": `Bearer ${SUPABASE_KEY}`
-      },
-      cache: "no-store"
-    });
+    const headers = {
+      "apikey": SUPABASE_KEY,
+      "Authorization": `Bearer ${SUPABASE_KEY}`
+    };
+
+    // Tenta buscar com status e chosen_name; se as colunas novas ainda não existirem, faz fallback suave
+    let res = await fetch(
+      `${SUPABASE_URL}/rest/v1/sponsors?select=cat_key,sponsor_name,gift,created_at,status,chosen_name&order=created_at.desc`,
+      { headers, cache: "no-store" }
+    );
+    if (res.status === 400) {
+      res = await fetch(
+        `${SUPABASE_URL}/rest/v1/sponsors?select=cat_key,sponsor_name,gift,created_at&order=created_at.desc`,
+        { headers, cache: "no-store" }
+      );
+    }
     if (!res.ok) throw new Error("Status " + res.status);
     const rows = await res.json();
 
-    // Organizar padrinhos por gatinho a partir do Supabase
+    // Organizar apenas padrinhos APROVADOS por gatinho (linhas pendentes ficam ocultas até validação!)
     const cloudMap = {};
+    const chosenNameMap = {};
     if (Array.isArray(rows)) {
       rows.forEach(r => {
+        if (r.status && r.status !== "aprovado") return;
         const catKey = (r.cat_key || "").toLowerCase().trim();
         if (!catKey) return;
         if (!cloudMap[catKey]) cloudMap[catKey] = [];
         cloudMap[catKey].push({
           name: r.sponsor_name,
           gift: r.gift || "Presente de Natal",
-          date: r.created_at
+          date: r.created_at,
+          chosenName: r.chosen_name || null
         });
+        if (r.chosen_name && !chosenNameMap[catKey]) {
+          chosenNameMap[catKey] = {
+            chosenName: r.chosen_name,
+            namedBy: r.sponsor_name
+          };
+        }
       });
     }
 
-    // Atualizar o cache local fielmente com o estado do banco Supabase
+    // Atualizar o cache local fielmente com o estado aprovado do banco Supabase
     localStorage.setItem("mansao_cats_sponsors_map", JSON.stringify(cloudMap));
 
-    // Aplicar a lista exata do Supabase em todos os gatinhos (se estiver vazio no banco, limpa no site)
+    // Aplicar a lista exata do Supabase em todos os gatinhos
     catsList.forEach(cat => {
       const catKey = cat.name.toLowerCase().trim();
       const currentList = cloudMap[catKey] || [];
       cat.sponsors = currentList;
       cat.sponsorsCount = currentList.length;
+      if (chosenNameMap[catKey]) {
+        cat.chosenName = chosenNameMap[catKey].chosenName;
+        cat.namedBy = chosenNameMap[catKey].namedBy;
+      } else {
+        cat.chosenName = null;
+        cat.namedBy = null;
+      }
     });
 
     saveCatsData();
     renderCatsGrid(catsList);
     updateStats();
-    console.log("🌟 Padrinhos sincronizados do Supabase com sucesso!");
+    console.log("🌟 Padrinhos aprovados sincronizados do Supabase com sucesso!");
   } catch (err) {
     console.warn("Supabase indisponível no momento, utilizando cache local:", err);
   }
@@ -632,12 +674,139 @@ function updateStats() {
   }
 }
 
-// Renderizar Grade de Gatinhos
-function renderCatsGrid(list) {
+// Montar HTML individual de um card de gatinho
+function buildCatCardHtml(cat) {
+  const giftsCount = cat.sponsorsCount || (cat.sponsors ? cat.sponsors.length : 0);
+  const hasSponsors = cat.sponsors && cat.sponsors.length > 0;
+  const isUnnamed = Boolean(cat.isUnnamed);
+  const needsName = isUnnamed && !cat.chosenName;
+  const displayName = getCatDisplayName(cat);
+
+  // Mural de Padrinhos (com escapeHtml para segurança)
+  let sponsorsHtml = "";
+  if (hasSponsors) {
+    sponsorsHtml = `
+      <div class="cat-sponsors-section">
+        <span class="sponsors-label"><i class="fa-solid fa-heart" style="color: var(--festive-red);"></i> Padrinhos Noel:</span>
+        <div class="sponsors-list-tags">
+          ${cat.sponsors.map(s => `
+            <span class="sponsor-chip" title="Presenteou com ${escapeHtml(s.gift)}">
+              🎅 <strong>${escapeHtml(s.name)}</strong> <small>(${escapeHtml(s.gift)})</small>
+            </span>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  } else {
+    const emptyPrompt = needsName
+      ? `✨ Seja o 1º Padrinho Noel e escolha meu nome!`
+      : `✨ Seja o 1º Padrinho Noel de ${escapeHtml(displayName)}!`;
+    sponsorsHtml = `
+      <div class="cat-sponsors-section">
+        <div class="sponsor-chip-empty">
+          <span>${emptyPrompt}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  const safeDisplayName = escapeHtml(displayName);
+  const safeAge = escapeHtml(cat.age);
+  const safeBio = escapeHtml(cat.bio);
+  const safePhoto = escapeHtml(cat.photo);
+
+  let namingCalloutHtml = "";
+  if (needsName) {
+    namingCalloutHtml = `
+      <div class="cat-naming-callout">
+        <strong>🏷️ Ainda não tenho nome!</strong><br>
+        Apadrinhe com a <strong>Vacinação Completa (2 doses • R$ 100)</strong> e escolha o meu nome oficial! 💉✨
+      </div>
+    `;
+  } else if (isUnnamed && cat.chosenName) {
+    namingCalloutHtml = `
+      <div class="cat-naming-callout named-done">
+        <strong>🎉 Batizado(a) como ${safeDisplayName}!</strong>
+        ${cat.namedBy ? `<br><span>Nome escolhido com amor por <strong>${escapeHtml(cat.namedBy)}</strong>! ❤️</span>` : ""}
+      </div>
+    `;
+  }
+
+  const cardClasses = isUnnamed ? "cat-card unnamed-highlight" : "cat-card";
+  const badgeText = needsName
+    ? `🏷️ Batize com Vacina!`
+    : (giftsCount > 0 ? `${giftsCount} presente${giftsCount > 1 ? 's' : ''} ganho${giftsCount > 1 ? 's' : ''}` : 'Aguardando Noel 🎁');
+  const sponsorBtnClass = needsName ? "btn-sponsor-cat btn-name-cat" : "btn-sponsor-cat";
+  const sponsorBtnLabel = needsName
+    ? `<i class="fa-solid fa-tag"></i> Apadrinhar ou Dar Nome`
+    : `<i class="fa-solid fa-gift"></i> Apadrinhar ${safeDisplayName}`;
+
+  return `
+    <article class="${cardClasses}" data-cat-id="${cat.id}">
+      <div class="cat-card-media" onclick="openPhotoLightbox(${cat.id})" title="Clique para ver a foto inteira de ${safeDisplayName}">
+        <img src="${safePhoto}" alt="${safeDisplayName}" class="cat-img" loading="lazy" onload="handleCatImageLoad(this, ${cat.id})" onerror="handleCatImageError(this, ${cat.id})">
+        <span class="cat-status-badge aguardando">
+          <i class="fa-solid fa-gift"></i> ${badgeText}
+        </span>
+        <span class="cat-santa-hat-icon" title="Espírito de Natal">🎅</span>
+        <span class="cat-zoom-hint"><i class="fa-solid fa-magnifying-glass-plus"></i> Ver foto</span>
+      </div>
+
+      <div class="cat-card-body">
+        <div class="cat-title-row">
+          <h3 class="cat-name">${needsName ? "✨ Aguardando seu nome!" : safeDisplayName}</h3>
+          <span class="cat-age">${safeAge}</span>
+        </div>
+
+        <div class="cat-tags">
+          ${cat.tags.map(t => `<span class="cat-tag">${escapeHtml(t)}</span>`).join('')}
+        </div>
+
+        <p class="cat-bio">${safeBio}</p>
+
+        ${namingCalloutHtml}
+
+        <button class="${sponsorBtnClass}" onclick="openSponsorModal(${cat.id})" style="margin-bottom: 14px;">
+          ${sponsorBtnLabel}
+        </button>
+
+        <div class="cat-gifts-badge">
+          <i class="fa-solid fa-wand-magic-sparkles"></i> 
+          <span>${giftsCount === 0 ? 'Esperando o primeiro carinho de Natal!' : `${giftsCount} presente${giftsCount > 1 ? 's' : ''} garantido${giftsCount > 1 ? 's' : ''}! Continue doando ❤️`}</span>
+        </div>
+
+        ${sponsorsHtml}
+
+        <!-- Chamada de Adoção Responsável -->
+        <div class="cat-adoption-callout" style="margin-top: 6px; margin-bottom: 0;">
+          <span><i class="fa-solid fa-house-chimney-heart"></i> <strong>Disponível para Adoção!</strong></span>
+          <span>Mora no Guarujá ou região e quer me adotar?</span>
+          <a href="https://www.instagram.com/mansaodoscats/" target="_blank" rel="noopener noreferrer" class="link-adopt">
+            Mande uma mensagem no @mansaodoscats 🐾
+          </a>
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+// Renderizar Grade de Gatinhos (Sem Nome em destaque primeiro + demais em ordem alfabética A-Z)
+function renderCatsGrid(list, options = {}) {
   const grid = document.getElementById("cats-grid");
+  const unnamedSection = document.getElementById("unnamed-cats-section");
+  const unnamedGrid = document.getElementById("unnamed-cats-grid");
+  const unnamedPill = document.getElementById("pill-filter-unnamed");
   if (!grid) return;
 
+  // Mostrar pílula de filtro "Sem Nome" automaticamente quando existir algum gatinho sem nome
+  if (unnamedPill) {
+    const anyUnnamed = catsList.some(c => c.isUnnamed);
+    unnamedPill.classList.toggle("hidden", !anyUnnamed);
+  }
+
   if (list.length === 0) {
+    if (unnamedSection) unnamedSection.classList.add("hidden");
+    if (unnamedGrid) unnamedGrid.innerHTML = "";
     grid.innerHTML = `
       <div style="grid-column: 1/-1; text-align: center; padding: 50px 20px;">
         <i class="fa-solid fa-cat" style="font-size: 3rem; color: var(--primary-turquoise); margin-bottom: 15px;"></i>
@@ -648,86 +817,29 @@ function renderCatsGrid(list) {
     return;
   }
 
-  grid.innerHTML = list.map(cat => {
-    const giftsCount = cat.sponsorsCount || (cat.sponsors ? cat.sponsors.length : 0);
-    const hasSponsors = cat.sponsors && cat.sponsors.length > 0;
+  const unnamedCats = list.filter(c => c.isUnnamed);
+  const namedCats = list.filter(c => !c.isUnnamed);
 
-    // Mural de Padrinhos (com escapeHtml para segurança)
-    let sponsorsHtml = "";
-    if (hasSponsors) {
-      sponsorsHtml = `
-        <div class="cat-sponsors-section">
-          <span class="sponsors-label"><i class="fa-solid fa-heart" style="color: var(--festive-red);"></i> Padrinhos Noel:</span>
-          <div class="sponsors-list-tags">
-            ${cat.sponsors.map(s => `
-              <span class="sponsor-chip" title="Presenteou com ${escapeHtml(s.gift)}">
-                🎅 <strong>${escapeHtml(s.name)}</strong> <small>(${escapeHtml(s.gift)})</small>
-              </span>
-            `).join('')}
-          </div>
-        </div>
-      `;
-    } else {
-      sponsorsHtml = `
-        <div class="cat-sponsors-section">
-          <div class="sponsor-chip-empty">
-            <span>✨ Seja o 1º Padrinho Noel de ${escapeHtml(cat.name)}!</span>
-          </div>
-        </div>
-      `;
-    }
+  // Ordenar sem nome: os que ainda aguardam nome primeiro, depois alfabético
+  const orderedUnnamed = [...unnamedCats].sort((a, b) => {
+    const aNeeds = a.chosenName ? 1 : 0;
+    const bNeeds = b.chosenName ? 1 : 0;
+    if (aNeeds !== bNeeds) return aNeeds - bNeeds;
+    return getCatDisplayName(a).localeCompare(getCatDisplayName(b), "pt-BR", { sensitivity: "base" });
+  });
 
-    const safeName = escapeHtml(cat.name);
-    const safeAge = escapeHtml(cat.age);
-    const safeBio = escapeHtml(cat.bio);
-    const safePhoto = escapeHtml(cat.photo);
+  // Ordenar demais gatinhos em ordem alfabética A-Z (exceto quando filtro "Mais Apadrinhados" pede ranking)
+  const orderedNamed = options.preserveOrder ? namedCats : sortCatsAlphabetically(namedCats);
 
-    return `
-      <article class="cat-card" data-cat-id="${cat.id}">
-        <div class="cat-card-media" onclick="openPhotoLightbox(${cat.id})" title="Clique para ver a foto inteira de ${safeName}">
-          <img src="${safePhoto}" alt="${safeName}" class="cat-img" loading="lazy" onload="handleCatImageLoad(this, ${cat.id})" onerror="handleCatImageError(this, ${cat.id})">
-          <span class="cat-status-badge aguardando">
-            <i class="fa-solid fa-gift"></i> ${giftsCount > 0 ? `${giftsCount} presente${giftsCount > 1 ? 's' : ''} ganho${giftsCount > 1 ? 's' : ''}` : 'Aguardando Noel 🎁'}
-          </span>
-          <span class="cat-santa-hat-icon" title="Espírito de Natal">🎅</span>
-          <span class="cat-zoom-hint"><i class="fa-solid fa-magnifying-glass-plus"></i> Ver foto</span>
-        </div>
+  if (unnamedSection && unnamedGrid && orderedUnnamed.length > 0) {
+    unnamedSection.classList.remove("hidden");
+    unnamedGrid.innerHTML = orderedUnnamed.map(buildCatCardHtml).join("");
+  } else {
+    if (unnamedSection) unnamedSection.classList.add("hidden");
+    if (unnamedGrid) unnamedGrid.innerHTML = "";
+  }
 
-        <div class="cat-card-body">
-          <div class="cat-title-row">
-            <h3 class="cat-name">${safeName}</h3>
-            <span class="cat-age">${safeAge}</span>
-          </div>
-
-          <div class="cat-tags">
-            ${cat.tags.map(t => `<span class="cat-tag">${escapeHtml(t)}</span>`).join('')}
-          </div>
-
-          <p class="cat-bio">${safeBio}</p>
-
-          <button class="btn-sponsor-cat" onclick="openSponsorModal(${cat.id})" style="margin-bottom: 14px;">
-            <i class="fa-solid fa-gift"></i> Apadrinhar ${safeName}
-          </button>
-
-          <div class="cat-gifts-badge">
-            <i class="fa-solid fa-wand-magic-sparkles"></i> 
-            <span>${giftsCount === 0 ? 'Esperando o primeiro carinho de Natal!' : `${giftsCount} presente${giftsCount > 1 ? 's' : ''} garantido${giftsCount > 1 ? 's' : ''}! Continue doando ❤️`}</span>
-          </div>
-
-          ${sponsorsHtml}
-
-          <!-- Chamada de Adoção Responsável -->
-          <div class="cat-adoption-callout" style="margin-top: 6px; margin-bottom: 0;">
-            <span><i class="fa-solid fa-house-chimney-heart"></i> <strong>Disponível para Adoção!</strong></span>
-            <span>Mora no Guarujá ou região e quer me adotar?</span>
-            <a href="https://www.instagram.com/mansaodoscats/" target="_blank" rel="noopener noreferrer" class="link-adopt">
-              Mande uma mensagem no @mansaodoscats 🐾
-            </a>
-          </div>
-        </div>
-      </article>
-    `;
-  }).join('');
+  grid.innerHTML = orderedNamed.map(buildCatCardHtml).join("");
 }
 
 // =================================================================
@@ -741,6 +853,7 @@ function setupEventListeners() {
       const term = e.target.value.toLowerCase().trim();
       const filtered = catsList.filter(c => 
         c.name.toLowerCase().includes(term) ||
+        (c.chosenName && c.chosenName.toLowerCase().includes(term)) ||
         c.tags.some(t => t.toLowerCase().includes(term)) ||
         c.bio.toLowerCase().includes(term) ||
         (c.sponsors && c.sponsors.some(s => s.name.toLowerCase().includes(term)))
@@ -759,13 +872,19 @@ function setupEventListeners() {
 
       if (filter === "all") {
         renderCatsGrid(catsList);
+      } else if (filter === "sem-nome") {
+        renderCatsGrid(catsList.filter(c => c.isUnnamed));
       } else if (filter === "precisando") {
         renderCatsGrid(catsList.filter(c => (c.sponsorsCount || 0) <= 0));
       } else if (filter === "apadrinhados") {
         const sorted = catsList
           .filter(c => (c.sponsorsCount || 0) >= 1)
-          .sort((a, b) => (b.sponsorsCount || 0) - (a.sponsorsCount || 0));
-        renderCatsGrid(sorted);
+          .sort((a, b) => {
+            const diff = (b.sponsorsCount || 0) - (a.sponsorsCount || 0);
+            if (diff !== 0) return diff;
+            return getCatDisplayName(a).localeCompare(getCatDisplayName(b), "pt-BR", { sensitivity: "base" });
+          });
+        renderCatsGrid(sorted, { preserveOrder: true });
       } else if (filter === "filhote") {
         renderCatsGrid(catsList.filter(c => c.type === "filhote"));
       } else if (filter === "especial") {
@@ -783,9 +902,11 @@ function setupEventListeners() {
     const sponsorModal = document.getElementById("sponsor-modal");
     const successModal = document.getElementById("success-modal");
     const shareModal = document.getElementById("share-campaign-modal");
+    const pendingModal = document.getElementById("pending-modal");
     if (e.target === sponsorModal) closeSponsorModal();
     if (e.target === successModal) closeSuccessModal();
     if (e.target === shareModal) closeShareCampaignModal();
+    if (e.target === pendingModal) closePendingModal();
   });
 
   // Radios de Presentes
@@ -805,6 +926,7 @@ function setupEventListeners() {
         currentSponsorship.amount = parseFloat(radio.value);
         currentSponsorship.giftName = card.getAttribute("data-name");
       }
+      updateNamingFieldVisibility();
     });
   });
 
@@ -812,6 +934,7 @@ function setupEventListeners() {
     customInput.addEventListener("input", (e) => {
       const val = parseFloat(e.target.value) || 5;
       currentSponsorship.amount = val;
+      updateNamingFieldVisibility();
     });
   }
 
@@ -1003,17 +1126,54 @@ function handleReceiptFileSelected(file) {
 // =================================================================
 // 4. FLUXO DO MODAL DE APADRINHAMENTO
 // =================================================================
+function updateNamingFieldVisibility() {
+  const namingBox = document.getElementById("naming-cat-group");
+  if (!namingBox) return;
+  const cat = currentSponsorship.cat;
+  const canName = Boolean(cat && cat.isUnnamed && !cat.chosenName && currentSponsorship.amount >= 100);
+  namingBox.classList.toggle("hidden", !canName);
+}
+
 function openSponsorModal(catId) {
   const cat = catsList.find(c => c.id === catId);
   if (!cat) return;
 
   currentSponsorship.cat = cat;
+  currentSponsorship.chosenName = "";
   resetReceiptUploadState();
+
+  const canNameCat = Boolean(cat.isUnnamed && !cat.chosenName);
+  const displayName = getCatDisplayName(cat);
 
   // Atualizar Mini Header do Modal
   document.getElementById("modal-cat-photo").src = cat.photo;
-  document.getElementById("modal-cat-name").textContent = cat.name;
+  document.getElementById("modal-cat-name").textContent = canNameCat ? "✨ Aguardando seu nome!" : displayName;
   document.getElementById("modal-cat-tags").textContent = `${cat.age} • ${cat.tags.join(" • ")}`;
+
+  // Personalizar o destaque da Vacinação Completa (R$ 100) apenas para gatinhos sem nome
+  const vacBadge = document.getElementById("vaccine-complete-badge");
+  const vacDesc = document.getElementById("vaccine-complete-desc");
+  if (vacBadge) {
+    vacBadge.textContent = canNameCat ? "🏷️ Dê o nome ao gatinho!" : "Proteção Completa ⭐";
+  }
+  if (vacDesc) {
+    vacDesc.textContent = canNameCat
+      ? "2 doses de vacina + escolha o nome oficial dele(a)!"
+      : "As 2 doses essenciais para proteger o gatinho!";
+  }
+
+  // Resetar seleção de presente (para sem nome, já destacar opção de 15 por padrão ou manter a selecionada limpa)
+  const defaultRadio = document.querySelector("input[name='gift-option'][value='15']");
+  const customInput = document.getElementById("custom-amount-input");
+  const chosenNameInput = document.getElementById("chosen-cat-name-input");
+  if (defaultRadio) {
+    defaultRadio.checked = true;
+    currentSponsorship.amount = 15;
+    currentSponsorship.giftName = "Sachê Delícia de Natal";
+  }
+  if (customInput) customInput.setAttribute("disabled", "true");
+  if (chosenNameInput) chosenNameInput.value = "";
+  updateNamingFieldVisibility();
 
   // Resetar passos e abrir
   switchStep(1);
@@ -1024,6 +1184,28 @@ function openSponsorModal(catId) {
 
 function closeSponsorModal() {
   const modal = document.getElementById("sponsor-modal");
+  modal.classList.add("hidden");
+  document.body.style.overflow = "auto";
+}
+
+function openPendingModal(message, chosenName = null) {
+  const modal = document.getElementById("pending-modal");
+  if (!modal) return;
+  const msgEl = document.getElementById("pending-modal-message");
+  const extraEl = document.getElementById("pending-modal-extra");
+  if (msgEl && message) msgEl.textContent = message;
+  if (extraEl) {
+    extraEl.textContent = chosenName
+      ? `Assim que o Pix for confirmado pela equipe, seu nome entra no mural e o batismo como "${chosenName}" será oficializado! 🏷️❤️`
+      : "Assim que o Pix for confirmado pela equipe, seu nome aparecerá automaticamente no mural oficial do gatinho! ❤️";
+  }
+  modal.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+}
+
+function closePendingModal() {
+  const modal = document.getElementById("pending-modal");
+  if (!modal || modal.classList.contains("hidden")) return;
   modal.classList.add("hidden");
   document.body.style.overflow = "auto";
 }
@@ -1045,11 +1227,20 @@ function switchStep(stepNumber) {
 function goToStep2() {
   const nameInput = document.getElementById("sponsor-name-input");
   const msgInput = document.getElementById("sponsor-message-input");
+  const chosenNameInput = document.getElementById("chosen-cat-name-input");
 
-  currentSponsorship.sponsorName = nameInput.value.trim() || "Padrinho Noel Anônimo";
-  currentSponsorship.message = msgInput.value.trim();
+  currentSponsorship.sponsorName = sanitizeSponsorField(nameInput?.value, 80, "Padrinho Noel Anônimo");
+  currentSponsorship.message = sanitizeSponsorField(msgInput?.value, 200, "");
 
-  document.getElementById("pix-summary-gift").textContent = currentSponsorship.giftName;
+  const cat = currentSponsorship.cat;
+  const canName = Boolean(cat && cat.isUnnamed && !cat.chosenName && currentSponsorship.amount >= 100);
+  currentSponsorship.chosenName = canName ? sanitizeSponsorField(chosenNameInput?.value, 40, "") : "";
+
+  const giftSummary = currentSponsorship.chosenName
+    ? `${currentSponsorship.giftName} (Batismo: ${currentSponsorship.chosenName})`
+    : currentSponsorship.giftName;
+
+  document.getElementById("pix-summary-gift").textContent = giftSummary;
   document.getElementById("pix-summary-val").textContent = `R$ ${currentSponsorship.amount.toFixed(2).replace('.', ',')}`;
 
   generatePixPayload(currentSponsorship.amount, `MansaoCats-${currentSponsorship.cat.name}`);
@@ -1133,7 +1324,7 @@ function renderQrCode(text) {
 }
 
 // =================================================================
-// 5. FINALIZAÇÃO DO APADRINHAMENTO (UPLOAD PRIVADO + SUPABASE)
+// 5. FINALIZAÇÃO DO APADRINHAMENTO (UPLOAD PRIVADO + VERIFICAÇÃO IA HÍBRIDA)
 // =================================================================
 let isSubmittingSponsorship = false;
 
@@ -1155,39 +1346,114 @@ async function finishSponsorship() {
 
   if (finishBtn) {
     finishBtn.disabled = true;
-    finishBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Enviando comprovante...`;
+    finishBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Verificando comprovante...`;
   }
   if (backBtn) backBtn.disabled = true;
-  setReceiptStatus("Enviando seu comprovante com segurança...", "info");
+  setReceiptStatus("Enviando e validando seu comprovante com segurança...", "info");
 
   const catKey = cat.name.toLowerCase().trim();
+  const cleanSponsorName = sanitizeSponsorField(currentSponsorship.sponsorName, 80, "Padrinho Noel Anônimo");
+  const cleanGiftName = sanitizeSponsorField(currentSponsorship.giftName, 80, "Presente de Natal");
+  const cleanChosenName = (cat.isUnnamed && !cat.chosenName && currentSponsorship.amount >= 100)
+    ? sanitizeSponsorField(currentSponsorship.chosenName, 40, "")
+    : "";
 
   try {
     // 1. Subir comprovante para o bucket PRIVADO 'comprovantes' no Supabase Storage
     const receiptPath = await uploadReceiptToSupabase(catKey, currentSponsorship.receiptFile);
 
-    // 2. Registrar padrinho na tabela 'sponsors' vinculado ao comprovante
-    const newSponsor = {
-      name: sanitizeSponsorField(currentSponsorship.sponsorName, 80, "Padrinho Noel Anônimo"),
-      gift: sanitizeSponsorField(currentSponsorship.giftName, 80, "Presente de Natal")
-    };
+    // 2. Validar o comprovante no backend seguro (/api/verify-receipt com Gemini Vision + SHA-256)
+    let verifyData = null;
+    try {
+      const verifyRes = await fetch("/api/verify-receipt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          catKey,
+          sponsorName: cleanSponsorName,
+          gift: cleanGiftName,
+          expectedAmount: currentSponsorship.amount || 15,
+          receiptPath,
+          chosenName: cleanChosenName,
+          isUnnamed: Boolean(cat.isUnnamed)
+        })
+      });
+      verifyData = await verifyRes.json().catch(() => null);
 
-    const saveResult = await saveSponsorshipToCloud(catKey, newSponsor, receiptPath);
-    if (!saveResult.ok && saveResult.status === 400) {
-      throw new Error("Muitas solicitações seguidas. Aguarde 1 minutinho e tente novamente.");
+      // Se a IA rejeitou claramente (arquivo não é comprovante ou comprovante duplicado)
+      if (verifyData && verifyData.decision === "rejected") {
+        setReceiptStatus(verifyData.message || "Comprovante não aceito. Envie o print real do Pix!", "error");
+        showToast("Comprovante recusado — verifique o arquivo selecionado.");
+        if (finishBtn) {
+          finishBtn.disabled = false;
+          finishBtn.innerHTML = `<i class="fa-solid fa-paper-plane"></i> Enviar e Emitir Certificado 🎉`;
+        }
+        return;
+      }
+
+      // Fallback caso o servidor ainda esteja sem variáveis de ambiente configuradas
+      if (!verifyRes.ok && (!verifyData || verifyData.decision === "not_configured")) {
+        await saveSponsorshipToCloud(catKey, { name: cleanSponsorName, gift: cleanGiftName }, receiptPath);
+        closeSponsorModal();
+        openPendingModal(
+          "Recebemos o seu comprovante com segurança! Ele já está salvo para conferência rápida da equipe da Mansão dos Cats.",
+          cleanChosenName
+        );
+        return;
+      }
+
+      if (!verifyRes.ok) {
+        throw new Error(verifyData?.message || "Erro temporário ao validar o comprovante.");
+      }
+    } catch (apiErr) {
+      // Se estiver rodando localmente via file:// (sem /api), avisa e mantém seguro
+      if (window.location.protocol.startsWith("file:")) {
+        await saveSponsorshipToCloud(catKey, { name: cleanSponsorName, gift: cleanGiftName }, receiptPath);
+        closeSponsorModal();
+        openPendingModal("Comprovante recebido para conferência da equipe!", cleanChosenName);
+        return;
+      }
+      throw apiErr;
     }
 
-    if (!Array.isArray(cat.sponsors)) cat.sponsors = [];
-    cat.sponsors.unshift(newSponsor);
-    cat.sponsorsCount = cat.sponsors.length;
+    // 3A. APROVADO AUTOMATICAMENTE PELA IA -> libera mural + batismo + Certificado na hora!
+    if (verifyData && verifyData.decision === "approved") {
+      const newSponsor = {
+        name: cleanSponsorName,
+        gift: cleanGiftName,
+        chosenName: verifyData.chosenName || null
+      };
 
-    saveCatsData();
-    renderCatsGrid(catsList);
-    updateStats();
+      if (!Array.isArray(cat.sponsors)) cat.sponsors = [];
+      cat.sponsors.unshift(newSponsor);
+      cat.sponsorsCount = cat.sponsors.length;
+      if (verifyData.chosenName) {
+        cat.chosenName = verifyData.chosenName;
+        cat.namedBy = cleanSponsorName;
+      }
 
+      const savedSponsors = JSON.parse(localStorage.getItem("mansao_cats_sponsors_map") || "{}");
+      savedSponsors[catKey] = cat.sponsors;
+      localStorage.setItem("mansao_cats_sponsors_map", JSON.stringify(savedSponsors));
+
+      saveCatsData();
+      renderCatsGrid(catsList);
+      updateStats();
+
+      closeSponsorModal();
+      openSuccessModal();
+      showToast(
+        verifyData.chosenName
+          ? `Comprovante validado! ${verifyData.chosenName} foi batizado(a) com sucesso! 🎉🐾`
+          : "Comprovante validado na hora! Obrigado pelo carinho! ❤️🐾"
+      );
+      return;
+    }
+
+    // 3B. PENDENTE DE CONFERÊNCIA MANUAL (HÍBRIDO) -> NÃO libera mural nem certificado ainda!
     closeSponsorModal();
-    openSuccessModal();
-    showToast("Comprovante enviado com sucesso! Obrigado pelo carinho! ❤️🐾");
+    openPendingModal(verifyData?.message, cleanChosenName);
+    showToast("Comprovante recebido! Enviado para conferência da equipe. 🐾");
   } catch (err) {
     console.error("Erro ao finalizar apadrinhamento:", err);
     setReceiptStatus(err.message || "Erro ao enviar comprovante. Tente novamente.", "error");
@@ -1220,7 +1486,7 @@ function openSuccessModal() {
   }
 
   document.getElementById("thankyou-cat-photo").src = currentSponsorship.cat.photo;
-  document.getElementById("thankyou-cat-name").textContent = currentSponsorship.cat.name;
+  document.getElementById("thankyou-cat-name").textContent = getCatDisplayName(currentSponsorship.cat);
   document.getElementById("thankyou-sponsor-name").textContent = currentSponsorship.sponsorName;
   document.getElementById("thankyou-gift-name").textContent = currentSponsorship.giftName;
 
@@ -1325,7 +1591,8 @@ function renderCertificateCanvas(forceFallbackCat = false) {
   ctx.fillStyle = "#d9383a";
   let catNameFontSize = 72;
   ctx.font = `bold ${catNameFontSize}px 'Fredoka', 'Nunito', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`;
-  const catNameText = `✨ ${currentSponsorship.cat.name} ✨`;
+  const certCatDisplayName = getCatDisplayName(currentSponsorship.cat);
+  const catNameText = `✨ ${certCatDisplayName} ✨`;
   while (ctx.measureText(catNameText).width > 860 && catNameFontSize > 36) {
     catNameFontSize -= 3;
     ctx.font = `bold ${catNameFontSize}px 'Fredoka', 'Nunito', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`;
@@ -1373,7 +1640,7 @@ function renderCertificateCanvas(forceFallbackCat = false) {
 
   ctx.fillStyle = "#475569";
   ctx.font = "600 24px 'Nunito', sans-serif";
-  ctx.fillText("Apadrinhe com sachê (R$ 15), ração ou areia! 🥫🥣", W / 2, 1775);
+  ctx.fillText("Apadrinhe com sachê (R$ 15) ou vacinas (R$ 50 / R$ 100)! 🥫💉", W / 2, 1775);
 
   // Rodapé
   ctx.fillStyle = "rgba(13, 67, 74, 0.85)";
@@ -1687,7 +1954,7 @@ function downloadCertificate() {
   const canvas = document.getElementById("certificate-canvas");
   if (!canvas) return;
 
-  const catName = currentSponsorship.cat ? currentSponsorship.cat.name : "Gatinho";
+  const catName = currentSponsorship.cat ? getCatDisplayName(currentSponsorship.cat) : "Gatinho";
 
   try {
     const dataUrl = canvas.toDataURL("image/png");
@@ -1715,10 +1982,10 @@ function downloadCertificate() {
 }
 
 function copyInstagramCaption() {
-  const catName = currentSponsorship.cat ? currentSponsorship.cat.name : "um gatinho";
+  const catName = currentSponsorship.cat ? getCatDisplayName(currentSponsorship.cat) : "um gatinho";
   const caption = 
-    `🎄 Neste Natal, me tornei o Padrinho Noel do(a) ${catName} da @mansaodoscats (Guarujá/SP)! 🐾🎅\n\n` +
-    `Os gatinhos resgatados precisam muito do nosso carinho, sachês e ração para terem um fim de ano cheio de amor e dignidade. ❤️\n\n` +
+    `🎄 Neste Natal, me tornei o Padrinho Noel de ${catName} da @mansaodoscats (Guarujá/SP)! 🐾🎅\n\n` +
+    `Os gatinhos resgatados precisam muito do nosso carinho, sachês e vacinas para terem um fim de ano cheio de saúde e amor. ❤️\n\n` +
     `Faça como eu: escolha um gatinho para apadrinhar! Chave Pix: padrinhogatos@gmail.com (Titular: FERNANDA GAGLIANO ALVES) 🎁\n\n` +
     `#MansaoDosCats #Guaruja #NatalPet #ApadrinheUmGatinho #AdoteNaoCompre #GatosDoInstagram`;
 
@@ -1903,7 +2170,7 @@ function renderSupporterCardCanvas() {
 
   ctx.fillStyle = "#475569";
   ctx.font = "600 25px 'Nunito', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
-  ctx.fillText("Presenteie com sachê (R$ 15), ração ou areia! 🎁", W / 2, 1680);
+  ctx.fillText("Presenteie com sachê (R$ 15) ou vacinas (R$ 50 / R$ 100)! 🎁", W / 2, 1680);
 
   // Rodapé
   ctx.fillStyle = "rgba(13, 67, 74, 0.85)";
@@ -2046,9 +2313,12 @@ function parseCsvText(csv) {
     }
 
     const normalizedTipo = tipo.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    const resolvedType = /filhot|beb/.test(normalizedTipo)
-      ? "filhote"
-      : (/especial|idos|senior|deficien|patinha|fiv|felv/.test(normalizedTipo) ? "especial" : "adulto");
+    const isUnnamed = /sem\s*nome|batism|batizar/.test(normalizedTipo);
+    const resolvedType = isUnnamed
+      ? "sem-nome"
+      : (/filhot|beb/.test(normalizedTipo)
+        ? "filhote"
+        : (/especial|idos|senior|deficien|patinha|fiv|felv/.test(normalizedTipo) ? "especial" : "adulto"));
 
     cats.push({
       id: idCounter++,
@@ -2056,6 +2326,9 @@ function parseCsvText(csv) {
       age: idade || "Adulto",
       category: categoria.includes("apadrinhado") ? "apadrinhado" : "aguardando",
       type: resolvedType,
+      isUnnamed,
+      chosenName: null,
+      namedBy: null,
       tags: cleanTags.length ? cleanTags : ["Carinhoso", "Castrado"],
       photo: foto || "assets/logo-mansao-dos-cats.jpg",
       bio: historinha,

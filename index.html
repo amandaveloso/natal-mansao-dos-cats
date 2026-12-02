@@ -72,7 +72,7 @@
         </h2>
         <p class="hero-desc">
           Na <strong>Mansão dos Cats</strong> (Guarujá/SP), dezenas de gatinhos resgatados sonham com carinho, saúde, um lar definitivo e uma ceia deliciosa de Natal. 
-          Escolha um afilhado de 4 patas, envie um presentinho simbólico (sachê, ração ou areia) via Pix e receba seu 
+          Escolha um afilhado de 4 patas, envie um presentinho simbólico (sachê ou vacina) via Pix e receba seu 
           <strong>Certificado Oficial de Padrinho Noel</strong> para compartilhar nos Stories! 🐾✨
         </p>
 
@@ -179,6 +179,7 @@
 
           <div class="filter-pills">
             <button class="pill active" data-filter="all">Todos</button>
+            <button class="pill pill-unnamed hidden" data-filter="sem-nome" id="pill-filter-unnamed">Sem Nome (Batize!) 🏷️</button>
             <button class="pill" data-filter="precisando">Precisando de Padrinho 🎁</button>
             <button class="pill" data-filter="apadrinhados">Mais Apadrinhados ⭐</button>
             <button class="pill" data-filter="filhote">Filhotes 🍼</button>
@@ -187,7 +188,20 @@
         </div>
       </div>
 
-      <!-- Cats Cards Grid -->
+      <!-- Sessão Especial: Gatinhos Sem Nome (Batismo com Vacinação Completa R$ 100) -->
+      <div id="unnamed-cats-section" class="unnamed-cats-section hidden">
+        <div class="unnamed-section-header">
+          <span class="unnamed-section-badge"><i class="fa-solid fa-star"></i> Ação Especial • Batismo Solidário</span>
+          <h3>🏷️ Gatinhos Sem Nome — Vacine e Escolha o Nome Oficial!</h3>
+          <p>
+            Esses peludinhos ainda não têm nome! Quem apadrinhar com a
+            <strong>Vacinação Completa (2 doses • R$ 100)</strong> ganha o direito especial de <strong>escolher o nome</strong> do afilhado! 💉🐾
+          </p>
+        </div>
+        <div class="cats-grid" id="unnamed-cats-grid"></div>
+      </div>
+
+      <!-- Cats Cards Grid (Ordem Alfabética A-Z) -->
       <div class="cats-grid" id="cats-grid">
         <!-- Injected via JavaScript dynamically -->
       </div>
@@ -393,40 +407,28 @@
             </div>
           </label>
 
-          <label class="gift-radio-card" data-val="25" data-name="Areia Sanitária Limpinha">
-            <input type="radio" name="gift-option" value="25">
+          <label class="gift-radio-card" data-val="50" data-name="1 Dose de Vacina">
+            <input type="radio" name="gift-option" value="50">
             <div class="gift-card-content">
-              <span class="gift-emoji">🏖️</span>
+              <span class="gift-emoji">💉</span>
               <div class="gift-details">
-                <strong>Areia Higiênica Limpinha</strong>
-                <span>Saúde, conforto e patinhas limpas</span>
+                <strong>1 Dose de Vacina</strong>
+                <span>Proteção essencial para a saúde do gatinho</span>
               </div>
-              <div class="gift-price">R$ 25,00</div>
+              <div class="gift-price">R$ 50,00</div>
             </div>
           </label>
 
-          <label class="gift-radio-card" data-val="35" data-name="Pacote de Ração Crocante">
-            <input type="radio" name="gift-option" value="35">
+          <label class="gift-radio-card featured" data-val="100" data-name="Vacinação Completa (2 Doses)">
+            <input type="radio" name="gift-option" value="100">
+            <div class="gift-badge-popular" id="vaccine-complete-badge">Proteção Completa ⭐</div>
             <div class="gift-card-content">
-              <span class="gift-emoji">🥣</span>
+              <span class="gift-emoji">🛡️</span>
               <div class="gift-details">
-                <strong>Ração Super Crocante</strong>
-                <span>Nutrição e barriguinha cheia</span>
+                <strong>Vacinação Completa (2 Doses)</strong>
+                <span id="vaccine-complete-desc">As 2 doses essenciais para proteger o gatinho!</span>
               </div>
-              <div class="gift-price">R$ 35,00</div>
-            </div>
-          </label>
-
-          <label class="gift-radio-card featured" data-val="75" data-name="Combo Noel Completo">
-            <input type="radio" name="gift-option" value="75">
-            <div class="gift-badge-popular">Super Padrinho ⭐</div>
-            <div class="gift-card-content">
-              <span class="gift-emoji">👑</span>
-              <div class="gift-details">
-                <strong>Combo Noel Completo</strong>
-                <span>Sachê + Ração + Areia + Mimo</span>
-              </div>
-              <div class="gift-price">R$ 75,00</div>
+              <div class="gift-price">R$ 100,00</div>
             </div>
           </label>
 
@@ -444,6 +446,15 @@
               </div>
             </div>
           </label>
+        </div>
+
+        <!-- Campo Especial de Batismo (apenas para Gatinhos Sem Nome com Vacinação Completa R$ 100+) -->
+        <div class="naming-cat-box hidden" id="naming-cat-group">
+          <label for="chosen-cat-name-input">
+            <i class="fa-solid fa-tag"></i> Que nome você quer dar para este gatinho? ✨
+          </label>
+          <input type="text" id="chosen-cat-name-input" maxlength="40" placeholder="Ex: Pipoca, Mingau, Luna, Mel...">
+          <small>O nome será oficializado assim que o comprovante de R$ 100,00 for validado! 🐾</small>
         </div>
 
         <!-- Sponsor Details -->
@@ -726,6 +737,30 @@
           <i class="fa-brands fa-instagram"></i> <strong>Dica de ouro:</strong> Poste a imagem nos seus Stories e coloque a figurinha de <strong>Link</strong> apontando para o site da Mansão marcando <strong>@mansaodoscats</strong>!
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- MODAL DE CONFERÊNCIA MANUAL (MODO HÍBRIDO) -->
+  <div id="pending-modal" class="modal-overlay hidden">
+    <div class="modal-wrapper pending-wrapper">
+      <button class="modal-close-btn" id="pending-modal-close" aria-label="Fechar" onclick="closePendingModal()">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+
+      <div class="pending-icon-circle">
+        <i class="fa-solid fa-clock-rotate-left"></i>
+      </div>
+      <h3 class="pending-title">Comprovante Recebido para Conferência! 🐾</h3>
+      <p class="pending-desc" id="pending-modal-message">
+        Recebemos seu comprovante com segurança! Nossa verificação automática não conseguiu confirmar todos os dados na imagem, então ele já foi enviado para a equipe da Mansão dos Cats conferir rapidinho.
+      </p>
+      <div class="pending-info-box">
+        <i class="fa-solid fa-shield-heart"></i>
+        <span id="pending-modal-extra">Assim que o Pix for confirmado pela equipe, seu nome aparecerá automaticamente no mural oficial do gatinho! ❤️</span>
+      </div>
+      <button type="button" class="btn-primary full-width" onclick="closePendingModal()" style="margin-top: 18px;">
+        <i class="fa-solid fa-check"></i> Entendido, voltar para o portal
+      </button>
     </div>
   </div>
 

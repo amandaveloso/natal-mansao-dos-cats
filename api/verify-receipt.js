@@ -1,0 +1,354 @@
+import crypto from "node:crypto";
+
+const SUPABASE_URL = process.env.SUPABASE_URL || "https://gjuuuknakxnjisgifhzn.supabase.co";
+const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+const RECEIPTS_BUCKET = "comprovantes";
+const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
+
+const EXT_TO_MIME = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  heic: "image/heic",
+  heif: "image/heif",
+  pdf: "application/pdf"
+};
+
+function sanitizeText(value, maxLen = 80, fallback = "") {
+  if (typeof value !== "string") return fallback;
+  const cleaned = value
+    .replace(/[\u0000-\u001F\u007F]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLen);
+  return cleaned || fallback;
+}
+
+function supabaseHeaders(extra = {}) {
+  return {
+    apikey: SUPABASE_SECRET_KEY,
+    Authorization: `Bearer ${SUPABASE_SECRET_KEY}`,
+    ...extra
+  };
+}
+
+async function downloadReceiptFromStorage(receiptPath) {
+  const url = `${SUPABASE_URL}/storage/v1/object/${RECEIPTS_BUCKET}/${receiptPath}`;
+  const res = await fetch(url, { headers: supabaseHeaders() });
+  if (!res.ok) {
+    throw new Error(`STORAGE_FETCH_FAILED_${res.status}`);
+  }
+  const arrayBuf = await res.arrayBuffer();
+  const buffer = Buffer.from(arrayBuf);
+  if (buffer.length === 0 || buffer.length > MAX_RECEIPT_BYTES) {
+    throw new Error("INVALID_FILE_SIZE");
+  }
+  const ext = (receiptPath.split(".").pop() || "").toLowerCase();
+  const headerMime = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  const mimeType = EXT_TO_MIME[ext] || headerMime || "image/jpeg";
+  return { buffer, mimeType };
+}
+
+async function findDuplicateReceiptHash(receiptHash) {
+  const url = `${SUPABASE_URL}/rest/v1/sponsors?receipt_hash=eq.${encodeURIComponent(receiptHash)}&select=id,status&limit=1`;
+  const res = await fetch(url, { headers: supabaseHeaders() });
+  if (!res.ok) return null;
+  const rows = await res.json();
+  return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+}
+
+async function findApprovedCatName(catKey) {
+  const url = `${SUPABASE_URL}/rest/v1/sponsors?cat_key=eq.${encodeURIComponent(catKey)}&status=eq.aprovado&chosen_name=not.is.null&select=id,chosen_name,sponsor_name&limit=1`;
+  const res = await fetch(url, { headers: supabaseHeaders() });
+  if (!res.ok) return null;
+  const rows = await res.json();
+  return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
+}
+
+async function analyzeReceiptWithGemini(buffer, mimeType, expectedAmount) {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+
+  const prompt = [
+    "Você é um auditor rigoroso de comprovantes de pagamento Pix brasileiros para a ONG Mansão dos Cats.",
+    "Analise o arquivo (imagem ou PDF) enviado e responda APENAS em JSON válido com os campos:",
+    '- "is_payment_receipt": boolean (true apenas se for um comprovante bancário/Pix real; false para selfies, memes, fotos de gatos, telas em branco ou telas de erro).',
+    '- "is_completed": boolean (true apenas se o pagamento já foi CONCLUÍDO/EFETIVADO/REALIZADO; false se for "Agendado", "Pendente", "Cancelado", "Em análise" ou tela de confirmação antes de pagar).',
+    '- "recipient_matches": boolean (true se o recebedor/favorecido/destinatário contiver "FERNANDA" com "GAGLIANO" ou "ALVES", OU contiver a chave Pix "padrinhogatos@gmail.com", OU "Mansao dos Cats" / "Mansão dos Cats").',
+    '- "extracted_recipient": string ou null (nome ou chave do recebedor lido no comprovante).',
+    '- "extracted_amount": number ou null (valor numérico em reais BRL, ex: 100.0 para R$ 100,00; 15.0 para R$ 15,00).',
+    '- "confidence": "high" | "medium" | "low".',
+    '- "reason": string curta em português (máximo 140 caracteres) resumindo o que foi encontrado.',
+    `Valor mínimo esperado pelo doador neste envio: R$ ${expectedAmount.toFixed(2)}.`
+  ].join("\n");
+
+  const payload = {
+    contents: [
+      {
+        parts: [
+          { text: prompt },
+          {
+            inline_data: {
+              mime_type: mimeType,
+              data: buffer.toString("base64")
+            }
+          }
+        ]
+      }
+    ],
+    generationConfig: {
+      temperature: 0,
+      responseMimeType: "application/json"
+    }
+  };
+
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => "");
+    console.error("Gemini API error:", res.status, errBody.slice(0, 300));
+    throw new Error(`GEMINI_HTTP_${res.status}`);
+  }
+
+  const data = await res.json();
+  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  const cleanedJson = rawText.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
+  return JSON.parse(cleanedJson);
+}
+
+async function insertSponsorRow(row) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/sponsors`, {
+    method: "POST",
+    headers: supabaseHeaders({
+      "Content-Type": "application/json",
+      Prefer: "return=representation"
+    }),
+    body: JSON.stringify(row)
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    console.error("Supabase insert error:", res.status, errText);
+    const err = new Error("DB_INSERT_FAILED");
+    err.status = res.status;
+    err.details = errText;
+    throw err;
+  }
+
+  const rows = await res.json();
+  return Array.isArray(rows) ? rows[0] : rows;
+}
+
+export async function POST(request) {
+  try {
+    if (!SUPABASE_SECRET_KEY) {
+      console.error("Missing SUPABASE_SECRET_KEY / SUPABASE_SERVICE_ROLE_KEY");
+      return Response.json(
+        {
+          ok: false,
+          decision: "not_configured",
+          message: "Verificação do servidor aguardando configuração de ambiente."
+        },
+        { status: 503 }
+      );
+    }
+
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return Response.json({ ok: false, decision: "rejected", message: "Requisição inválida." }, { status: 400 });
+    }
+
+    const catKey = sanitizeText(body.catKey, 60).toLowerCase();
+    const sponsorName = sanitizeText(body.sponsorName, 80);
+    const gift = sanitizeText(body.gift, 80, "Presente de Natal");
+    const expectedAmount = Number(body.expectedAmount);
+    const receiptPath = typeof body.receiptPath === "string" ? body.receiptPath.trim() : "";
+    const isUnnamed = Boolean(body.isUnnamed);
+    let chosenName = isUnnamed ? sanitizeText(body.chosenName, 40) : "";
+
+    if (!catKey || catKey.length < 2 || catKey.startsWith("_")) {
+      return Response.json({ ok: false, decision: "rejected", message: "Gatinho inválido." }, { status: 400 });
+    }
+    if (!sponsorName || sponsorName.length < 2) {
+      return Response.json({ ok: false, decision: "rejected", message: "Informe seu nome para o apadrinhamento." }, { status: 400 });
+    }
+    if (!Number.isFinite(expectedAmount) || expectedAmount < 5 || expectedAmount > 50000) {
+      return Response.json({ ok: false, decision: "rejected", message: "Valor de presente inválido." }, { status: 400 });
+    }
+    if (!/^[a-z0-9-]+\/\d+_[a-f0-9]+\.(jpg|jpeg|png|webp|heic|heif|pdf)$/i.test(receiptPath)) {
+      return Response.json({ ok: false, decision: "rejected", message: "Caminho de comprovante inválido." }, { status: 400 });
+    }
+    if (chosenName && expectedAmount < 100) {
+      chosenName = "";
+    }
+
+    // 1. Baixar o comprovante privado do Supabase Storage e calcular SHA-256
+    let fileData;
+    try {
+      fileData = await downloadReceiptFromStorage(receiptPath);
+    } catch (err) {
+      console.error("Failed to fetch uploaded receipt:", err.message);
+      return Response.json(
+        { ok: false, decision: "rejected", message: "Não encontramos o arquivo do comprovante. Tente anexar novamente." },
+        { status: 400 }
+      );
+    }
+
+    const receiptHash = crypto.createHash("sha256").update(fileData.buffer).digest("hex");
+
+    // 2. Bloquear reutilização do mesmo arquivo de comprovante
+    const existingDuplicate = await findDuplicateReceiptHash(receiptHash);
+    if (existingDuplicate) {
+      return Response.json(
+        {
+          ok: false,
+          decision: "rejected",
+          message: "Este mesmo arquivo de comprovante já foi utilizado em outro apadrinhamento. Envie o comprovante do novo Pix!"
+        },
+        { status: 409 }
+      );
+    }
+
+    // 3. Se for batismo de gatinho sem nome, checar se já foi batizado antes
+    let alreadyNamedNote = "";
+    if (chosenName) {
+      const existingName = await findApprovedCatName(catKey);
+      if (existingName && existingName.chosen_name) {
+        alreadyNamedNote = `Gatinho já batizado como ${existingName.chosen_name}.`;
+        chosenName = "";
+      }
+    }
+
+    // 4. Rodar verificação inteligente com Gemini Vision (modo híbrido)
+    let aiResult = null;
+    let aiError = "";
+
+    if (GEMINI_API_KEY) {
+      try {
+        aiResult = await analyzeReceiptWithGemini(fileData.buffer, fileData.mimeType, expectedAmount);
+      } catch (err) {
+        aiError = err.message || "Erro na leitura automática";
+        console.error("Gemini verification failed, falling back to manual review:", aiError);
+      }
+    } else {
+      aiError = "GEMINI_API_KEY não configurada";
+    }
+
+    // 5. Decisão híbrida: rejeitar se claramente não for comprovante; aprovar se tudo bater; senão -> pendente
+    if (aiResult && aiResult.is_payment_receipt === false && aiResult.confidence === "high") {
+      return Response.json(
+        {
+          ok: false,
+          decision: "rejected",
+          message: "O arquivo enviado não parece ser um comprovante de Pix. Por favor, anexe o print ou PDF do comprovante bancário!"
+        },
+        { status: 422 }
+      );
+    }
+
+    const extractedAmount =
+      aiResult && typeof aiResult.extracted_amount === "number" && Number.isFinite(aiResult.extracted_amount)
+        ? Number(aiResult.extracted_amount.toFixed(2))
+        : null;
+
+    const amountOk = extractedAmount !== null && extractedAmount >= expectedAmount - 0.01;
+    const namingAmountOk = !chosenName || (extractedAmount !== null && extractedAmount >= 99.99);
+
+    const autoApproved = Boolean(
+      aiResult &&
+      aiResult.is_payment_receipt === true &&
+      aiResult.is_completed === true &&
+      aiResult.recipient_matches === true &&
+      amountOk &&
+      namingAmountOk
+    );
+
+    let aiNotes = "";
+    if (autoApproved) {
+      aiNotes = sanitizeText(
+        `Aprovado automaticamente pela IA (R$ ${extractedAmount.toFixed(2)}). ${aiResult.reason || ""} ${alreadyNamedNote}`,
+        240
+      );
+    } else if (aiError) {
+      aiNotes = sanitizeText(`Revisão manual necessária (${aiError}).`, 240);
+    } else if (aiResult) {
+      const reasons = [];
+      if (!aiResult.is_payment_receipt) reasons.push("documento não identificado claramente como comprovante");
+      if (!aiResult.is_completed) reasons.push("pagamento não aparece como concluído");
+      if (!aiResult.recipient_matches) reasons.push(`recebedor lido: ${aiResult.extracted_recipient || "não identificado"}`);
+      if (!amountOk) {
+        reasons.push(
+          extractedAmount !== null
+            ? `valor lido R$ ${extractedAmount.toFixed(2)} menor que o selecionado R$ ${expectedAmount.toFixed(2)}`
+            : "valor pago não legível"
+        );
+      }
+      aiNotes = sanitizeText(`Revisão manual: ${reasons.join("; ")}. ${aiResult.reason || ""}`, 240);
+    } else {
+      aiNotes = "Revisão manual necessária.";
+    }
+
+    const finalStatus = autoApproved ? "aprovado" : "pendente";
+
+    const inserted = await insertSponsorRow({
+      cat_key: catKey,
+      sponsor_name: sponsorName,
+      gift,
+      amount: expectedAmount,
+      extracted_amount: extractedAmount,
+      receipt_path: receiptPath,
+      receipt_hash: receiptHash,
+      status: finalStatus,
+      ai_verified: autoApproved,
+      ai_notes: aiNotes,
+      chosen_name: chosenName || null
+    });
+
+    if (autoApproved) {
+      return Response.json({
+        ok: true,
+        decision: "approved",
+        extractedAmount,
+        chosenName: chosenName || null,
+        alreadyNamedNote: alreadyNamedNote || null,
+        sponsor: {
+          id: inserted?.id,
+          name: sponsorName,
+          gift,
+          chosenName: chosenName || null
+        }
+      });
+    }
+
+    return Response.json({
+      ok: true,
+      decision: "pending",
+      extractedAmount,
+      chosenName: chosenName || null,
+      message:
+        "Recebemos o seu comprovante com segurança! Como nossa leitura automática não conseguiu confirmar todos os dados na imagem, ele foi enviado para conferência rápida da equipe da Mansão dos Cats. Assim que validado, seu nome aparecerá no mural oficial!"
+    });
+  } catch (err) {
+    console.error("verify-receipt unexpected error:", err);
+    if (err.status === 400 && typeof err.details === "string" && err.details.includes("Muitas solicita")) {
+      return Response.json(
+        {
+          ok: false,
+          decision: "rejected",
+          message: "Muitos envios em pouco tempo. Aguarde 1 minutinho e tente novamente!"
+        },
+        { status: 429 }
+      );
+    }
+    return Response.json(
+      { ok: false, decision: "error", message: "Erro temporário ao validar o comprovante. Tente novamente em instantes." },
+      { status: 500 }
+    );
+  }
+}
