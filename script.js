@@ -550,8 +550,8 @@ async function uploadReceiptToSupabase(catKey, file) {
   return storagePath;
 }
 
-// Salvar apadrinhamento no Supabase (visível em tempo real em todos os celulares e computadores)
-async function saveSponsorshipToCloud(catKey, newSponsor, receiptPath = null) {
+// Salvar apadrinhamento no Supabase (usado como fallback de segurança caso a API fique indisponível)
+async function saveSponsorshipToCloud(catKey, newSponsor, receiptPath = null, extra = {}) {
   if (!SUPABASE_URL || !SUPABASE_KEY) return { ok: false };
 
   const cleanCatKey = sanitizeSponsorField(catKey, 60).toLowerCase();
@@ -567,23 +567,17 @@ async function saveSponsorshipToCloud(catKey, newSponsor, receiptPath = null) {
   };
 
   try {
-    // 1. Manter no cache local imediatamente (feedback instantâneo sem delay)
-    const localMap = JSON.parse(localStorage.getItem("mansao_cats_sponsors_map") || "{}");
-    if (!Array.isArray(localMap[cleanCatKey])) {
-      localMap[cleanCatKey] = [];
-    }
-    localMap[cleanCatKey].unshift(cleanSponsor);
-    localStorage.setItem("mansao_cats_sponsors_map", JSON.stringify(localMap));
-
-    // 2. Inserir linha diretamente no banco Supabase (com referência ao comprovante privado)
+    // Inserir linha diretamente no banco Supabase (Prefer: return=minimal para respeitar RLS de linhas pendentes)
     const payload = {
       cat_key: cleanCatKey,
       sponsor_name: cleanSponsor.name,
-      gift: cleanSponsor.gift
+      gift: cleanSponsor.gift,
+      status: extra.status || "pendente"
     };
-    if (receiptPath) {
-      payload.receipt_path = receiptPath;
-    }
+    if (receiptPath) payload.receipt_path = receiptPath;
+    if (extra.amount) payload.amount = extra.amount;
+    if (extra.chosenName) payload.chosen_name = extra.chosenName;
+    if (extra.aiNotes) payload.ai_notes = extra.aiNotes;
 
     const res = await fetch(`${SUPABASE_URL}/rest/v1/sponsors`, {
       method: "POST",
@@ -591,20 +585,20 @@ async function saveSponsorshipToCloud(catKey, newSponsor, receiptPath = null) {
         "apikey": SUPABASE_KEY,
         "Authorization": `Bearer ${SUPABASE_KEY}`,
         "Content-Type": "application/json",
-        "Prefer": "return=representation"
+        "Prefer": "return=minimal"
       },
       body: JSON.stringify(payload)
     });
 
     if (res.ok) {
-      console.log(`✅ Apadrinhamento de ${cleanSponsor.name} para ${cleanCatKey} salvo no Supabase!`);
+      console.log(`✅ Registro de ${cleanSponsor.name} para ${cleanCatKey} salvo no Supabase (${payload.status})!`);
       return { ok: true };
     } else {
       console.warn("Aviso ao salvar no Supabase:", res.status);
       return { ok: false, status: res.status };
     }
   } catch (err) {
-    console.warn("Erro ao enviar padrinho para o Supabase (salvo localmente):", err);
+    console.warn("Erro ao enviar padrinho para o Supabase:", err);
     return { ok: false };
   }
 }
@@ -1446,17 +1440,47 @@ async function finishSponsorship() {
       }
 
       if (!verifyRes.ok) {
-        throw new Error(verifyData?.message || "Erro temporário ao validar o comprovante.");
-      }
-    } catch (apiErr) {
-      // Se estiver rodando localmente via file:// (sem /api), avisa e mantém seguro
-      if (window.location.protocol.startsWith("file:")) {
-        await saveSponsorshipToCloud(catKey, { name: cleanSponsorName, gift: cleanGiftName }, receiptPath);
+        // Nunca travar o doador por problema técnico temporário: o comprovante já está salvo no bucket privado!
+        console.warn("Fallback gracioso acionado:", verifyRes.status, verifyData);
+        await saveSponsorshipToCloud(
+          catKey,
+          { name: cleanSponsorName, gift: cleanGiftName },
+          receiptPath,
+          {
+            status: "pendente",
+            amount: currentSponsorship.amount || 15,
+            chosenName: cleanChosenName || null,
+            aiNotes: `Fallback técnico (${verifyData?.debugCode || verifyRes.status}) — revisar manualmente`
+          }
+        );
         closeSponsorModal();
-        openPendingModal("Comprovante recebido para conferência da equipe!", cleanChosenName);
+        openPendingModal(
+          "Recebemos o seu comprovante com segurança! Ele foi encaminhado para conferência rápida da equipe da Mansão dos Cats.",
+          cleanChosenName
+        );
+        showToast("Comprovante recebido com sucesso! 🐾");
         return;
       }
-      throw apiErr;
+    } catch (apiErr) {
+      console.warn("Erro de rede na verificação automática, ativando modo de conferência manual:", apiErr);
+      await saveSponsorshipToCloud(
+        catKey,
+        { name: cleanSponsorName, gift: cleanGiftName },
+        receiptPath,
+        {
+          status: "pendente",
+          amount: currentSponsorship.amount || 15,
+          chosenName: cleanChosenName || null,
+          aiNotes: "Fallback de rede — revisar manualmente"
+        }
+      );
+      closeSponsorModal();
+      openPendingModal(
+        "Recebemos o seu comprovante com segurança! Ele foi encaminhado para conferência rápida da equipe da Mansão dos Cats.",
+        cleanChosenName
+      );
+      showToast("Comprovante recebido com sucesso! 🐾");
+      return;
     }
 
     // 3A. APROVADO AUTOMATICAMENTE PELA IA -> libera mural + batismo + Certificado na hora!

@@ -27,16 +27,35 @@ function sanitizeText(value, maxLen = 80, fallback = "") {
   return cleaned || fallback;
 }
 
-function supabaseHeaders(extra = {}) {
+function supabaseHeaders(extra = {}, includeBearer = true) {
   const headers = {
     apikey: SUPABASE_SECRET_KEY,
     ...extra
   };
-  // Novas chaves opacas sb_secret_... não são JWTs e não devem ir em Authorization: Bearer no Storage
-  if (SUPABASE_SECRET_KEY && !SUPABASE_SECRET_KEY.startsWith("sb_secret_")) {
+  if (includeBearer && SUPABASE_SECRET_KEY) {
     headers.Authorization = `Bearer ${SUPABASE_SECRET_KEY}`;
   }
   return headers;
+}
+
+// Tenta com o cabeçalho ideal para o formato da chave (sb_secret_ ou JWT) e faz fallback automático se der 401/403
+async function supabaseFetch(url, options = {}) {
+  const isOpaqueSecret = SUPABASE_SECRET_KEY.startsWith("sb_secret_");
+  const primaryBearer = !isOpaqueSecret;
+  const extraHeaders = options.headers || {};
+
+  let res = await fetch(url, {
+    ...options,
+    headers: supabaseHeaders(extraHeaders, primaryBearer)
+  });
+
+  if (res.status === 401 || res.status === 403) {
+    res = await fetch(url, {
+      ...options,
+      headers: supabaseHeaders(extraHeaders, !primaryBearer)
+    });
+  }
+  return res;
 }
 
 async function downloadReceiptFromStorage(receiptPath) {
@@ -49,7 +68,7 @@ async function downloadReceiptFromStorage(receiptPath) {
   let lastErrBody = "";
 
   for (const url of endpoints) {
-    const res = await fetch(url, { headers: supabaseHeaders() });
+    const res = await supabaseFetch(url);
     if (res.ok) {
       const arrayBuf = await res.arrayBuffer();
       const buffer = Buffer.from(arrayBuf);
@@ -70,7 +89,7 @@ async function downloadReceiptFromStorage(receiptPath) {
 
 async function findDuplicateReceiptHash(receiptHash) {
   const url = `${SUPABASE_URL}/rest/v1/sponsors?receipt_hash=eq.${encodeURIComponent(receiptHash)}&select=id,status&limit=1`;
-  const res = await fetch(url, { headers: supabaseHeaders() });
+  const res = await supabaseFetch(url);
   if (!res.ok) return null;
   const rows = await res.json();
   return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
@@ -78,7 +97,7 @@ async function findDuplicateReceiptHash(receiptHash) {
 
 async function findApprovedCatName(catKey) {
   const url = `${SUPABASE_URL}/rest/v1/sponsors?cat_key=eq.${encodeURIComponent(catKey)}&status=eq.aprovado&chosen_name=not.is.null&select=id,chosen_name,sponsor_name&limit=1`;
-  const res = await fetch(url, { headers: supabaseHeaders() });
+  const res = await supabaseFetch(url);
   if (!res.ok) return null;
   const rows = await res.json();
   return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
@@ -123,7 +142,8 @@ async function analyzeReceiptWithGemini(buffer, mimeType, expectedAmount) {
   const res = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload)
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(10000)
   });
 
   if (!res.ok) {
@@ -139,12 +159,13 @@ async function analyzeReceiptWithGemini(buffer, mimeType, expectedAmount) {
 }
 
 async function insertSponsorRow(row) {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/sponsors`, {
+  // Usa Prefer: return=minimal para nunca esbarrar em política SELECT RLS em linhas 'pendente'
+  const res = await supabaseFetch(`${SUPABASE_URL}/rest/v1/sponsors`, {
     method: "POST",
-    headers: supabaseHeaders({
+    headers: {
       "Content-Type": "application/json",
-      Prefer: "return=representation"
-    }),
+      Prefer: "return=minimal"
+    },
     body: JSON.stringify(row)
   });
 
@@ -157,8 +178,7 @@ async function insertSponsorRow(row) {
     throw err;
   }
 
-  const rows = await res.json();
-  return Array.isArray(rows) ? rows[0] : rows;
+  return { ok: true };
 }
 
 export async function POST(request) {
@@ -375,8 +395,23 @@ export async function POST(request) {
         { status: 429 }
       );
     }
+    if (err.status === 409 || (typeof err.details === "string" && err.details.includes("23505"))) {
+      return Response.json(
+        {
+          ok: false,
+          decision: "rejected",
+          message: "Este mesmo arquivo de comprovante já foi utilizado em outro apadrinhamento. Envie o comprovante do novo Pix!"
+        },
+        { status: 409 }
+      );
+    }
     return Response.json(
-      { ok: false, decision: "error", message: "Erro temporário ao validar o comprovante. Tente novamente em instantes." },
+      {
+        ok: false,
+        decision: "error",
+        debugCode: err.status ? `DB_${err.status}` : "SERVER_ERR",
+        message: "Erro temporário ao validar o comprovante. Tente novamente em instantes."
+      },
       { status: 500 }
     );
   }
