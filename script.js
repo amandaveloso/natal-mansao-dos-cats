@@ -1680,12 +1680,18 @@ function renderCertificateCanvas(forceFallbackCat = false) {
   ctx.fillStyle = "#b85d19";
   let sponsorFontSize = 52;
   ctx.font = `bold ${sponsorFontSize}px 'Fredoka', 'Nunito', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`;
-  const sponsorNameText = `❤️ ${currentSponsorship.sponsorName} ❤️`;
+  // Evita emoji com seletor de variação (❤️ U+FE0F) que quebra textAlign="center" no iOS WebKit
+  const sponsorNameText = `🐾 ${currentSponsorship.sponsorName} 🐾`;
   while (ctx.measureText(sponsorNameText).width > 860 && sponsorFontSize > 30) {
     sponsorFontSize -= 3;
     ctx.font = `bold ${sponsorFontSize}px 'Fredoka', 'Nunito', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`;
   }
-  ctx.fillText(sponsorNameText, W / 2, 1435);
+  const sponsorTextW = ctx.measureText(sponsorNameText).width;
+  ctx.save();
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(sponsorNameText, (W - sponsorTextW) / 2, 1435);
+  ctx.restore();
 
   // 7. Sticker de Toque no Link dos Stories (Chama muita atenção!)
   drawStickerLink(ctx, W / 2, 1500, 520, 60);
@@ -2164,16 +2170,20 @@ function renderSupporterCardCanvas() {
   drawBanner(ctx, W / 2, bannerY, bannerW, bannerH, "#f5a623");
 
   ctx.fillStyle = "#ffffff";
-  let bannerFontSize = 34;
+  let bannerFontSize = 40;
   ctx.font = `bold ${bannerFontSize}px 'Fredoka', 'Nunito', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`;
-  const bannerText = "EU APOIO O NATAL DOS CATS! 🐾❤️";
-  while (ctx.measureText(bannerText).width > (bannerW - 80) && bannerFontSize > 22) {
+  // Sem emoji ❤️ (U+FE0F) que causa bug de alinhamento à direita no Canvas do iOS WebKit
+  const bannerText = "EU APOIO O NATAL DOS CATS!";
+  while (ctx.measureText(bannerText).width > (bannerW - 80) && bannerFontSize > 24) {
     bannerFontSize -= 2;
     ctx.font = `bold ${bannerFontSize}px 'Fredoka', 'Nunito', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif`;
   }
-  ctx.textAlign = "center";
+  const bannerTextW = ctx.measureText(bannerText).width;
+  ctx.save();
+  ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.fillText(bannerText, W / 2, bannerY + bannerH / 2);
+  ctx.fillText(bannerText, (W - bannerTextW) / 2, bannerY + bannerH / 2);
+  ctx.restore();
 
   // 6. Ilustração Central Fofa de Gatinho Natalino da Mansão
   const catCenterX = W / 2;
