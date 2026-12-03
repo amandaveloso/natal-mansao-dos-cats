@@ -28,12 +28,18 @@ export async function GET() {
 
   let supabaseAdminReadOk = false;
   let supabaseReadStatus = 0;
+  let supabaseReadError = null;
   if (SUPABASE_SECRET_KEY) {
     try {
       const res = await supabaseFetch(`${SUPABASE_URL}/rest/v1/sponsors?select=id,sponsor_email&limit=1`);
       supabaseReadStatus = res.status;
       supabaseAdminReadOk = res.ok;
-    } catch (_) {}
+      if (!res.ok) {
+        supabaseReadError = sanitizeText(await res.text().catch(() => ""), 160);
+      }
+    } catch (e) {
+      supabaseReadError = sanitizeText(e.message, 120);
+    }
   }
 
   const mailCheck = await verifyMailerConnection();
@@ -43,6 +49,7 @@ export async function GET() {
     supabaseKeyType: keyType,
     supabaseAdminReadOk,
     supabaseReadStatus,
+    supabaseReadError,
     mail: mailCheck
   });
 }

@@ -39,6 +39,7 @@ export function isValidEmail(email) {
 function supabaseHeaders(extra = {}, includeBearer = true) {
   const headers = {
     apikey: SUPABASE_SECRET_KEY,
+    "User-Agent": "mansao-dos-cats-vercel-backend/1.0",
     ...extra
   };
   if (includeBearer && SUPABASE_SECRET_KEY) {
@@ -57,7 +58,8 @@ export async function supabaseFetch(url, options = {}) {
     headers: supabaseHeaders(extraHeaders, primaryBearer)
   });
 
-  if (res.status === 401 || res.status === 403) {
+  // Só tenta Bearer se NÃO for chave opaca sb_secret_ (que nunca é JWT)
+  if (!isOpaqueSecret && (res.status === 401 || res.status === 403)) {
     res = await fetch(url, {
       ...options,
       headers: supabaseHeaders(extraHeaders, !primaryBearer)
