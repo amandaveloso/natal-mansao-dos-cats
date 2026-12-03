@@ -1367,10 +1367,10 @@ async function finishSponsorship() {
 
   if (finishBtn) {
     finishBtn.disabled = true;
-    finishBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Verificando comprovante...`;
+    finishBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Enviando comprovante...`;
   }
   if (backBtn) backBtn.disabled = true;
-  setReceiptStatus("Enviando e validando seu comprovante com segurança...", "info");
+  setReceiptStatus("Enviando seu comprovante com segurança...", "info");
 
   const catKey = cat.name.toLowerCase().trim();
   const cleanSponsorName = sanitizeSponsorField(currentSponsorship.sponsorName, 80, "Padrinho Noel Anônimo");
@@ -1380,25 +1380,14 @@ async function finishSponsorship() {
     : "";
 
   try {
-    // 1. Subir comprovante para o bucket PRIVADO 'comprovantes' no Supabase Storage
+    // 1. Subir comprovante para o bucket PRIVADO 'comprovantes' no Supabase Storage (para conferência da equipe)
     const receiptFile = currentSponsorship.receiptFile;
     const receiptPath = await uploadReceiptToSupabase(catKey, receiptFile);
 
-    // Preparar base64 para leitura imediata pela IA no servidor (até 3 MB — evita download redundante do Storage)
-    let fileBase64 = null;
-    let fileMimeType = null;
-    if (receiptFile.size <= 3 * 1024 * 1024) {
-      try {
-        const meta = resolveReceiptFileMeta(receiptFile);
-        fileBase64 = await fileToBase64(receiptFile);
-        fileMimeType = meta ? meta.contentType : (receiptFile.type || "image/jpeg");
-      } catch (readErr) {
-        console.warn("Fallback para leitura via Storage:", readErr);
-      }
-    }
+    // 2. Registrar apadrinhamento no Supabase como 'aprovado' vinculando o comprovante salvo (sem depender de IA externa)
+    let confirmedChosenName = cleanChosenName || null;
+    let savedViaApi = false;
 
-    // 2. Validar o comprovante no backend seguro (/api/verify-receipt com Gemini Vision + SHA-256)
-    let verifyData = null;
     try {
       const verifyRes = await fetch("/api/verify-receipt", {
         method: "POST",
@@ -1409,118 +1398,64 @@ async function finishSponsorship() {
           gift: cleanGiftName,
           expectedAmount: currentSponsorship.amount || 15,
           receiptPath,
-          fileBase64,
-          fileMimeType,
           chosenName: cleanChosenName,
           isUnnamed: Boolean(cat.isUnnamed)
         })
       });
-      verifyData = await verifyRes.json().catch(() => null);
-
-      // Se a IA rejeitou claramente (arquivo não é comprovante ou comprovante duplicado)
-      if (verifyData && verifyData.decision === "rejected") {
-        setReceiptStatus(verifyData.message || "Comprovante não aceito. Envie o print real do Pix!", "error");
-        showToast("Comprovante recusado — verifique o arquivo selecionado.");
-        if (finishBtn) {
-          finishBtn.disabled = false;
-          finishBtn.innerHTML = `<i class="fa-solid fa-paper-plane"></i> Enviar e Emitir Certificado 🎉`;
-        }
-        return;
-      }
-
-      // Fallback caso o servidor ainda esteja sem variáveis de ambiente configuradas
-      if (!verifyRes.ok && (!verifyData || verifyData.decision === "not_configured")) {
-        await saveSponsorshipToCloud(catKey, { name: cleanSponsorName, gift: cleanGiftName }, receiptPath);
-        closeSponsorModal();
-        openPendingModal(
-          "Recebemos o seu comprovante com segurança! Ele já está salvo para conferência rápida da equipe da Mansão dos Cats.",
-          cleanChosenName
-        );
-        return;
-      }
-
-      if (!verifyRes.ok) {
-        // Nunca travar o doador por problema técnico temporário: o comprovante já está salvo no bucket privado!
-        console.warn("Fallback gracioso acionado:", verifyRes.status, verifyData);
-        await saveSponsorshipToCloud(
-          catKey,
-          { name: cleanSponsorName, gift: cleanGiftName },
-          receiptPath,
-          {
-            status: "pendente",
-            amount: currentSponsorship.amount || 15,
-            chosenName: cleanChosenName || null,
-            aiNotes: `Fallback técnico (${verifyData?.debugCode || verifyRes.status}) — revisar manualmente`
-          }
-        );
-        closeSponsorModal();
-        openPendingModal(
-          "Recebemos o seu comprovante com segurança! Ele foi encaminhado para conferência rápida da equipe da Mansão dos Cats.",
-          cleanChosenName
-        );
-        showToast("Comprovante recebido com sucesso! 🐾");
-        return;
+      const verifyData = await verifyRes.json().catch(() => null);
+      if (verifyRes.ok && verifyData && verifyData.ok) {
+        savedViaApi = true;
+        confirmedChosenName = verifyData.chosenName || null;
       }
     } catch (apiErr) {
-      console.warn("Erro de rede na verificação automática, ativando modo de conferência manual:", apiErr);
+      console.warn("Fallback direto para Supabase:", apiErr);
+    }
+
+    if (!savedViaApi) {
       await saveSponsorshipToCloud(
         catKey,
         { name: cleanSponsorName, gift: cleanGiftName },
         receiptPath,
         {
-          status: "pendente",
+          status: "aprovado",
           amount: currentSponsorship.amount || 15,
-          chosenName: cleanChosenName || null,
-          aiNotes: "Fallback de rede — revisar manualmente"
+          chosenName: confirmedChosenName,
+          aiNotes: "Comprovante anexado no bucket privado"
         }
       );
-      closeSponsorModal();
-      openPendingModal(
-        "Recebemos o seu comprovante com segurança! Ele foi encaminhado para conferência rápida da equipe da Mansão dos Cats.",
-        cleanChosenName
-      );
-      showToast("Comprovante recebido com sucesso! 🐾");
-      return;
     }
 
-    // 3A. APROVADO AUTOMATICAMENTE PELA IA -> libera mural + batismo + Certificado na hora!
-    if (verifyData && verifyData.decision === "approved") {
-      const newSponsor = {
-        name: cleanSponsorName,
-        gift: cleanGiftName,
-        chosenName: verifyData.chosenName || null
-      };
+    // 3. Liberar mural + batismo + Certificado na hora com confete!
+    const newSponsor = {
+      name: cleanSponsorName,
+      gift: cleanGiftName,
+      chosenName: confirmedChosenName
+    };
 
-      if (!Array.isArray(cat.sponsors)) cat.sponsors = [];
-      cat.sponsors.unshift(newSponsor);
-      cat.sponsorsCount = cat.sponsors.length;
-      if (verifyData.chosenName) {
-        cat.chosenName = verifyData.chosenName;
-        cat.namedBy = cleanSponsorName;
-      }
-
-      const savedSponsors = JSON.parse(localStorage.getItem("mansao_cats_sponsors_map") || "{}");
-      savedSponsors[catKey] = cat.sponsors;
-      localStorage.setItem("mansao_cats_sponsors_map", JSON.stringify(savedSponsors));
-
-      saveCatsData();
-      renderCatsGrid(catsList);
-      updateStats();
-
-      closeSponsorModal();
-      openSuccessModal();
-      showToast(
-        verifyData.chosenName
-          ? `Comprovante validado! ${verifyData.chosenName} foi batizado(a) com sucesso! 🎉🐾`
-          : "Comprovante validado na hora! Obrigado pelo carinho! ❤️🐾"
-      );
-      return;
+    if (!Array.isArray(cat.sponsors)) cat.sponsors = [];
+    cat.sponsors.unshift(newSponsor);
+    cat.sponsorsCount = cat.sponsors.length;
+    if (confirmedChosenName) {
+      cat.chosenName = confirmedChosenName;
+      cat.namedBy = cleanSponsorName;
     }
 
-    // 3B. PENDENTE DE CONFERÊNCIA MANUAL (HÍBRIDO) -> NÃO libera mural nem certificado ainda!
+    const savedSponsors = JSON.parse(localStorage.getItem("mansao_cats_sponsors_map") || "{}");
+    savedSponsors[catKey] = cat.sponsors;
+    localStorage.setItem("mansao_cats_sponsors_map", JSON.stringify(savedSponsors));
+
+    saveCatsData();
+    renderCatsGrid(catsList);
+    updateStats();
+
     closeSponsorModal();
-    openPendingModal(verifyData?.message, cleanChosenName);
-    showToast("Comprovante recebido! Enviado para conferência da equipe. 🐾");
+    openSuccessModal();
+    showToast(
+      confirmedChosenName
+        ? `Comprovante enviado! ${confirmedChosenName} foi batizado(a) com sucesso! 🎉🐾`
+        : "Comprovante enviado com sucesso! Obrigado pelo carinho! ❤️🐾"
+    );
+    return;
   } catch (err) {
     console.error("Erro ao finalizar apadrinhamento:", err);
     setReceiptStatus(err.message || "Erro ao enviar comprovante. Tente novamente.", "error");
