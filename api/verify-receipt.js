@@ -103,10 +103,10 @@ async function findApprovedCatName(catKey) {
   return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
 }
 
-async function discoverLiveGeminiFlashModel() {
+async function discoverLiveGeminiFlashModels() {
   const listUrl = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(GEMINI_API_KEY)}`;
   const res = await fetch(listUrl, { signal: AbortSignal.timeout(5000) });
-  if (!res.ok) return null;
+  if (!res.ok) return [];
   const data = await res.json();
   const models = Array.isArray(data?.models) ? data.models : [];
   const valid = models
@@ -118,9 +118,8 @@ async function discoverLiveGeminiFlashModel() {
       !/(tts|audio|image|embedding|live|robotics|computer-use)/i.test(m.name)
     )
     .map(m => m.name.replace(/^models\//, ""));
-  // Prefere versões estáveis mais recentes (ou lite como fallback)
   valid.sort((a, b) => b.localeCompare(a));
-  return valid[0] || null;
+  return valid;
 }
 
 async function callGeminiGenerateContent(modelId, payload) {
@@ -167,23 +166,49 @@ async function analyzeReceiptWithGemini(buffer, mimeType, expectedAmount) {
     }
   };
 
-  let res = await callGeminiGenerateContent(GEMINI_MODEL, payload);
+  // Cadeia de failover: se o modelo principal estiver congestionado (503/429) ou 404, troca automaticamente pro Lite / próximo disponível
+  const candidates = [GEMINI_MODEL, "gemini-flash-lite-latest"];
+  const tried = new Set();
+  let lastStatus = 0;
+  let lastErrBody = "";
 
-  // Se o alias/modelo der 404, descobre automaticamente o modelo Flash ativo na conta e tenta novamente!
-  if (res.status === 404) {
-    const discovered = await discoverLiveGeminiFlashModel();
-    if (discovered && discovered !== GEMINI_MODEL) {
-      res = await callGeminiGenerateContent(discovered, payload);
+  const tryModels = async (modelList) => {
+    for (const modelId of modelList) {
+      if (!modelId || tried.has(modelId)) continue;
+      tried.add(modelId);
+      try {
+        const res = await callGeminiGenerateContent(modelId, payload);
+        if (res.ok) return res;
+        lastStatus = res.status;
+        lastErrBody = await res.text().catch(() => "");
+        console.warn(`Gemini model ${modelId} returned ${res.status}, trying fallback...`);
+        // Só continua tentando outros modelos em erros de sobrecarga/indisponibilidade/404
+        if (![404, 429, 500, 502, 503, 504].includes(res.status)) {
+          break;
+        }
+      } catch (err) {
+        console.warn(`Gemini model ${modelId} failed:`, err.message);
+        lastStatus = 504;
+      }
+    }
+    return null;
+  };
+
+  let okRes = await tryModels(candidates);
+
+  if (!okRes && [404, 429, 500, 502, 503, 504].includes(lastStatus)) {
+    const discovered = await discoverLiveGeminiFlashModels().catch(() => []);
+    if (discovered.length > 0) {
+      okRes = await tryModels(discovered.slice(0, 3));
     }
   }
 
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => "");
-    console.error("Gemini API error:", res.status, errBody.slice(0, 300));
-    throw new Error(`GEMINI_HTTP_${res.status}`);
+  if (!okRes) {
+    console.error("Gemini API error after fallbacks:", lastStatus, lastErrBody.slice(0, 300));
+    throw new Error(`GEMINI_HTTP_${lastStatus || "ERR"}`);
   }
 
-  const data = await res.json();
+  const data = await okRes.json();
   const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
   const cleanedJson = rawText.replace(/^```json\s*/i, "").replace(/```\s*$/i, "").trim();
   return JSON.parse(cleanedJson);
