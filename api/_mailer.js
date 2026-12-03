@@ -110,40 +110,6 @@ export function isMailerConfigured() {
   return Boolean(GMAIL_USER && GMAIL_APP_PASSWORD);
 }
 
-export async function verifyMailerConnection() {
-  if (!GMAIL_USER || !GMAIL_APP_PASSWORD) {
-    return {
-      configured: false,
-      gmailUserSet: Boolean(GMAIL_USER),
-      gmailPassLen: GMAIL_APP_PASSWORD.length,
-      alertEmailSet: Boolean(ALERT_EMAIL),
-      smtpOk: false,
-      error: "missing_env_vars"
-    };
-  }
-  try {
-    const transporter = getTransporter();
-    await transporter.verify();
-    return {
-      configured: true,
-      gmailUserSet: true,
-      gmailPassLen: GMAIL_APP_PASSWORD.length,
-      alertEmailSet: Boolean(ALERT_EMAIL),
-      smtpOk: true,
-      error: null
-    };
-  } catch (err) {
-    return {
-      configured: true,
-      gmailUserSet: true,
-      gmailPassLen: GMAIL_APP_PASSWORD.length,
-      alertEmailSet: Boolean(ALERT_EMAIL),
-      smtpOk: false,
-      error: sanitizeText(`${err.code || ""} ${err.responseCode || ""} ${err.message || ""}`, 120)
-    };
-  }
-}
-
 function getTransporter() {
   if (!isMailerConfigured()) return null;
   return nodemailer.createTransport({

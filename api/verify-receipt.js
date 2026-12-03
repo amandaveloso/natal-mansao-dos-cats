@@ -8,51 +8,10 @@ import {
   supabaseFetch,
   createSignedReceiptUrl,
   signApprovalToken,
-  sendAdminNamingAlertEmail,
-  verifyMailerConnection
+  sendAdminNamingAlertEmail
 } from "./_mailer.js";
 
 const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
-
-// Diagnóstico seguro (sem expor nenhum segredo nem dado pessoal)
-export async function GET() {
-  const keyType = !SUPABASE_SECRET_KEY
-    ? "missing"
-    : SUPABASE_SECRET_KEY.startsWith("sb_secret_")
-      ? "sb_secret"
-      : SUPABASE_SECRET_KEY.startsWith("sb_publishable_")
-        ? "sb_publishable_WRONG_KEY"
-        : SUPABASE_SECRET_KEY.startsWith("eyJ")
-          ? "jwt"
-          : "unknown";
-
-  let supabaseAdminReadOk = false;
-  let supabaseReadStatus = 0;
-  let supabaseReadError = null;
-  if (SUPABASE_SECRET_KEY) {
-    try {
-      const res = await supabaseFetch(`${SUPABASE_URL}/rest/v1/sponsors?select=id,sponsor_email&limit=1`);
-      supabaseReadStatus = res.status;
-      supabaseAdminReadOk = res.ok;
-      if (!res.ok) {
-        supabaseReadError = sanitizeText(await res.text().catch(() => ""), 160);
-      }
-    } catch (e) {
-      supabaseReadError = sanitizeText(e.message, 120);
-    }
-  }
-
-  const mailCheck = await verifyMailerConnection();
-
-  return Response.json({
-    ok: supabaseAdminReadOk && mailCheck.smtpOk,
-    supabaseKeyType: keyType,
-    supabaseAdminReadOk,
-    supabaseReadStatus,
-    supabaseReadError,
-    mail: mailCheck
-  });
-}
 
 async function findApprovedCatName(catKey) {
   const url = `${SUPABASE_URL}/rest/v1/sponsors?cat_key=eq.${encodeURIComponent(catKey)}&status=eq.aprovado&chosen_name=not.is.null&select=id,chosen_name,sponsor_name&limit=1`;
