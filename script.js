@@ -355,6 +355,7 @@ let currentSponsorship = {
   giftName: "Sachê Delícia de Natal",
   amount: 15.00,
   sponsorName: "",
+  sponsorEmail: "",
   chosenName: "",
   message: "",
   receiptFile: null,
@@ -1135,6 +1136,7 @@ function openSponsorModal(catId) {
 
   currentSponsorship.cat = cat;
   currentSponsorship.chosenName = "";
+  currentSponsorship.sponsorEmail = "";
   resetReceiptUploadState();
 
   const canNameCat = Boolean(cat.isUnnamed && !cat.chosenName);
@@ -1168,6 +1170,8 @@ function openSponsorModal(catId) {
   }
   if (customInput) customInput.setAttribute("disabled", "true");
   if (chosenNameInput) chosenNameInput.value = "";
+  const sponsorEmailInput = document.getElementById("sponsor-email-input");
+  if (sponsorEmailInput) sponsorEmailInput.value = "";
   updateNamingFieldVisibility();
 
   // Resetar passos e abrir
@@ -1183,16 +1187,26 @@ function closeSponsorModal() {
   document.body.style.overflow = "auto";
 }
 
-function openPendingModal(message, chosenName = null) {
+function openPendingModal(message, chosenName = null, sponsorEmail = null) {
   const modal = document.getElementById("pending-modal");
   if (!modal) return;
+  const titleEl = modal.querySelector(".pending-title");
   const msgEl = document.getElementById("pending-modal-message");
   const extraEl = document.getElementById("pending-modal-extra");
+  if (titleEl) {
+    titleEl.textContent = chosenName
+      ? `Pedido de Batismo Recebido! 🏷️🐾`
+      : `Comprovante Recebido para Conferência! 🐾`;
+  }
   if (msgEl && message) msgEl.textContent = message;
   if (extraEl) {
-    extraEl.textContent = chosenName
-      ? `Assim que o Pix for confirmado pela equipe, seu nome entra no mural e o batismo como "${chosenName}" será oficializado! 🏷️❤️`
-      : "Assim que o Pix for confirmado pela equipe, seu nome aparecerá automaticamente no mural oficial do gatinho! ❤️";
+    if (chosenName && sponsorEmail) {
+      extraEl.textContent = `Assim que confirmarmos o Pix, o nome "${chosenName}" entra no site e você recebe seu Certificado Oficial lindo no e-mail ${sponsorEmail}! 💌❤️`;
+    } else if (chosenName) {
+      extraEl.textContent = `Assim que o Pix for confirmado pela equipe, seu nome entra no mural e o batismo como "${chosenName}" será oficializado! 🏷️❤️`;
+    } else {
+      extraEl.textContent = "Assim que o Pix for confirmado pela equipe, seu nome aparecerá automaticamente no mural oficial do gatinho! ❤️";
+    }
   }
   modal.classList.remove("hidden");
   document.body.style.overflow = "hidden";
@@ -1243,6 +1257,19 @@ function goToStep2() {
   const cat = currentSponsorship.cat;
   const canName = Boolean(cat && cat.isUnnamed && !cat.chosenName && currentSponsorship.amount >= 100);
   currentSponsorship.chosenName = canName ? sanitizeSponsorField(chosenNameInput?.value, 40, "") : "";
+
+  const emailInput = document.getElementById("sponsor-email-input");
+  const rawEmail = (emailInput?.value || "").trim().toLowerCase();
+  if (canName && currentSponsorship.chosenName) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+      showToast("Informe um e-mail válido para receber o Certificado Oficial de Batismo! 💌");
+      emailInput?.focus();
+      return;
+    }
+    currentSponsorship.sponsorEmail = rawEmail;
+  } else {
+    currentSponsorship.sponsorEmail = "";
+  }
 
   const giftSummary = currentSponsorship.chosenName
     ? `${currentSponsorship.giftName} (Batismo: ${currentSponsorship.chosenName})`
@@ -1384,9 +1411,10 @@ async function finishSponsorship() {
     const receiptFile = currentSponsorship.receiptFile;
     const receiptPath = await uploadReceiptToSupabase(catKey, receiptFile);
 
-    // 2. Registrar apadrinhamento no Supabase como 'aprovado' vinculando o comprovante salvo (sem depender de IA externa)
+    // 2. Registrar apadrinhamento no Supabase (batismo de gatinho sem nome envia alerta por e-mail; demais liberam na hora!)
     let confirmedChosenName = cleanChosenName || null;
     let savedViaApi = false;
+    let verifyData = null;
 
     try {
       const verifyRes = await fetch("/api/verify-receipt", {
@@ -1395,6 +1423,7 @@ async function finishSponsorship() {
         body: JSON.stringify({
           catKey,
           sponsorName: cleanSponsorName,
+          sponsorEmail: currentSponsorship.sponsorEmail || "",
           gift: cleanGiftName,
           expectedAmount: currentSponsorship.amount || 15,
           receiptPath,
@@ -1402,7 +1431,7 @@ async function finishSponsorship() {
           isUnnamed: Boolean(cat.isUnnamed)
         })
       });
-      const verifyData = await verifyRes.json().catch(() => null);
+      verifyData = await verifyRes.json().catch(() => null);
       if (verifyRes.ok && verifyData && verifyData.ok) {
         savedViaApi = true;
         confirmedChosenName = verifyData.chosenName || null;
@@ -1411,18 +1440,36 @@ async function finishSponsorship() {
       console.warn("Fallback direto para Supabase:", apiErr);
     }
 
+    // Caso especial: batismo de gatinho sem nome -> aguarda confirmação rápida e envia Certificado por e-mail!
+    if (savedViaApi && verifyData && verifyData.decision === "pending_naming") {
+      closeSponsorModal();
+      openPendingModal(verifyData.message, verifyData.chosenName, verifyData.sponsorEmail);
+      showToast("Pedido de batismo enviado! Você receberá o Certificado por e-mail! 💌🐾");
+      return;
+    }
+
     if (!savedViaApi) {
+      const isNamingFallback = Boolean(cat.isUnnamed && !cat.chosenName && cleanChosenName);
       await saveSponsorshipToCloud(
         catKey,
         { name: cleanSponsorName, gift: cleanGiftName },
         receiptPath,
         {
-          status: "aprovado",
+          status: isNamingFallback ? "pendente" : "aprovado",
           amount: currentSponsorship.amount || 15,
           chosenName: confirmedChosenName,
-          aiNotes: "Comprovante anexado no bucket privado"
+          aiNotes: isNamingFallback ? "Batismo aguardando aprovação manual" : "Comprovante anexado no bucket privado"
         }
       );
+      if (isNamingFallback) {
+        closeSponsorModal();
+        openPendingModal(
+          `Recebemos seu comprovante e o pedido de batismo como "${cleanChosenName}"! Assim que nossa equipe confirmar o Pix, oficializaremos o nome no site.`,
+          cleanChosenName,
+          currentSponsorship.sponsorEmail
+        );
+        return;
+      }
     }
 
     // 3. Liberar mural + batismo + Certificado na hora com confete!

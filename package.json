@@ -4,5 +4,8 @@
   "type": "module",
   "engines": {
     "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "nodemailer": "^6.9.16"
   }
 }

@@ -1,48 +1,17 @@
 import crypto from "node:crypto";
+import {
+  SUPABASE_URL,
+  SUPABASE_SECRET_KEY,
+  SITE_URL,
+  sanitizeText,
+  isValidEmail,
+  supabaseFetch,
+  createSignedReceiptUrl,
+  signApprovalToken,
+  sendAdminNamingAlertEmail
+} from "./_mailer.js";
 
-const SUPABASE_URL = (process.env.SUPABASE_URL || "https://gjuuuknakxnjisgifhzn.supabase.co").trim();
-const SUPABASE_SECRET_KEY = (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
 const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
-
-function sanitizeText(value, maxLen = 80, fallback = "") {
-  if (typeof value !== "string") return fallback;
-  const cleaned = value
-    .replace(/[\u0000-\u001F\u007F]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, maxLen);
-  return cleaned || fallback;
-}
-
-function supabaseHeaders(extra = {}, includeBearer = true) {
-  const headers = {
-    apikey: SUPABASE_SECRET_KEY,
-    ...extra
-  };
-  if (includeBearer && SUPABASE_SECRET_KEY) {
-    headers.Authorization = `Bearer ${SUPABASE_SECRET_KEY}`;
-  }
-  return headers;
-}
-
-async function supabaseFetch(url, options = {}) {
-  const isOpaqueSecret = SUPABASE_SECRET_KEY.startsWith("sb_secret_");
-  const primaryBearer = !isOpaqueSecret;
-  const extraHeaders = options.headers || {};
-
-  let res = await fetch(url, {
-    ...options,
-    headers: supabaseHeaders(extraHeaders, primaryBearer)
-  });
-
-  if (res.status === 401 || res.status === 403) {
-    res = await fetch(url, {
-      ...options,
-      headers: supabaseHeaders(extraHeaders, !primaryBearer)
-    });
-  }
-  return res;
-}
 
 async function findApprovedCatName(catKey) {
   const url = `${SUPABASE_URL}/rest/v1/sponsors?cat_key=eq.${encodeURIComponent(catKey)}&status=eq.aprovado&chosen_name=not.is.null&select=id,chosen_name,sponsor_name&limit=1`;
@@ -52,12 +21,12 @@ async function findApprovedCatName(catKey) {
   return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
 }
 
-async function insertSponsorRow(row) {
+async function insertSponsorRow(row, wantId = false) {
   const res = await supabaseFetch(`${SUPABASE_URL}/rest/v1/sponsors`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Prefer: "return=minimal"
+      Prefer: wantId ? "return=representation" : "return=minimal"
     },
     body: JSON.stringify(row)
   });
@@ -71,7 +40,19 @@ async function insertSponsorRow(row) {
     throw err;
   }
 
+  if (wantId) {
+    const rows = await res.json().catch(() => []);
+    return Array.isArray(rows) && rows[0] ? rows[0] : { ok: true };
+  }
   return { ok: true };
+}
+
+async function findRowIdByReceiptPath(receiptPath) {
+  const url = `${SUPABASE_URL}/rest/v1/sponsors?receipt_path=eq.${encodeURIComponent(receiptPath)}&select=id&order=id.desc&limit=1`;
+  const res = await supabaseFetch(url);
+  if (!res.ok) return null;
+  const rows = await res.json().catch(() => []);
+  return Array.isArray(rows) && rows[0] ? rows[0].id : null;
 }
 
 export async function POST(request) {
@@ -79,11 +60,7 @@ export async function POST(request) {
     if (!SUPABASE_SECRET_KEY) {
       console.error("Missing SUPABASE_SECRET_KEY / SUPABASE_SERVICE_ROLE_KEY");
       return Response.json(
-        {
-          ok: false,
-          decision: "not_configured",
-          message: "Configuração do servidor pendente."
-        },
+        { ok: false, decision: "not_configured", message: "Configuração do servidor pendente." },
         { status: 503 }
       );
     }
@@ -100,6 +77,8 @@ export async function POST(request) {
     const receiptPath = typeof body.receiptPath === "string" ? body.receiptPath.trim() : "";
     const isUnnamed = Boolean(body.isUnnamed);
     let chosenName = isUnnamed ? sanitizeText(body.chosenName, 40) : "";
+    const rawEmail = typeof body.sponsorEmail === "string" ? body.sponsorEmail.trim().toLowerCase() : "";
+    const sponsorEmail = isValidEmail(rawEmail) ? rawEmail : null;
 
     if (!catKey || catKey.length < 2 || catKey.startsWith("_")) {
       return Response.json({ ok: false, decision: "rejected", message: "Gatinho inválido." }, { status: 400 });
@@ -114,7 +93,7 @@ export async function POST(request) {
       chosenName = "";
     }
 
-    // Calcular hash SHA-256 apenas para registro interno (sem bloquear ou travar o fluxo)
+    // Hash SHA-256 opcional para auditoria interna (nunca trava o doador)
     let receiptHash = null;
     if (typeof body.fileBase64 === "string" && body.fileBase64.length > 0) {
       try {
@@ -136,6 +115,11 @@ export async function POST(request) {
       }
     }
 
+    // Gatinho sem nome COM pedido de batismo -> entra como 'pendente' e dispara alerta por e-mail com aprovação de 1 clique!
+    // Todos os demais apadrinhamentos -> entram direto como 'aprovado' e liberam o Certificado na hora!
+    const requiresManualNamingApproval = Boolean(isUnnamed && chosenName);
+    const status = requiresManualNamingApproval ? "pendente" : "aprovado";
+
     const row = {
       cat_key: catKey,
       sponsor_name: sponsorName,
@@ -143,23 +127,75 @@ export async function POST(request) {
       amount: expectedAmount,
       receipt_path: receiptPath,
       receipt_hash: receiptHash,
-      status: "aprovado",
+      status,
       ai_verified: false,
-      ai_notes: sanitizeText(`Comprovante anexado no bucket privado. ${alreadyNamedNote}`, 240),
+      ai_notes: sanitizeText(
+        requiresManualNamingApproval
+          ? `Aguardando aprovação manual do batismo ("${chosenName}").`
+          : `Comprovante anexado no bucket privado. ${alreadyNamedNote}`,
+        240
+      ),
       chosen_name: chosenName || null
     };
+    if (sponsorEmail) {
+      row.sponsor_email = sponsorEmail;
+    }
 
+    let inserted = null;
     try {
-      await insertSponsorRow(row);
+      inserted = await insertSponsorRow(row, requiresManualNamingApproval);
     } catch (err) {
-      // Se o mesmo arquivo já tiver sido enviado (hash duplicado na unique index), salva sem hash para nunca travar o doador
-      if (err.status === 409 || (typeof err.details === "string" && err.details.includes("23505"))) {
+      // Fallback caso coluna sponsor_email ainda não tenha sido criada ou hash repetido
+      if (typeof err.details === "string" && err.details.includes("sponsor_email")) {
+        delete row.sponsor_email;
+        inserted = await insertSponsorRow(row, requiresManualNamingApproval);
+      } else if (err.status === 409 || (typeof err.details === "string" && err.details.includes("23505"))) {
         row.receipt_hash = null;
-        row.ai_notes = sanitizeText(`Comprovante anexado (arquivo repetido — conferir no Storage). ${alreadyNamedNote}`, 240);
-        await insertSponsorRow(row);
+        inserted = await insertSponsorRow(row, requiresManualNamingApproval);
+      } else if (requiresManualNamingApproval && (err.status === 401 || err.status === 403)) {
+        inserted = await insertSponsorRow(row, false);
       } else {
         throw err;
       }
+    }
+
+    if (requiresManualNamingApproval) {
+      const rowId = inserted?.id || (await findRowIdByReceiptPath(receiptPath).catch(() => null));
+      let emailAlertSent = false;
+
+      if (rowId) {
+        try {
+          const receiptSignedUrl = await createSignedReceiptUrl(receiptPath, 604800);
+          const token = signApprovalToken(rowId, catKey, chosenName);
+          const approveUrl = `${SITE_URL}/api/approve-naming?id=${encodeURIComponent(rowId)}&token=${encodeURIComponent(token)}`;
+          const mailRes = await sendAdminNamingAlertEmail({
+            id: rowId,
+            catKey,
+            sponsorName,
+            sponsorEmail,
+            gift,
+            amount: expectedAmount,
+            chosenName,
+            receiptPath,
+            receiptSignedUrl,
+            approveUrl
+          });
+          emailAlertSent = Boolean(mailRes?.sent);
+        } catch (mailErr) {
+          console.error("Failed to send admin naming alert email:", mailErr);
+        }
+      }
+
+      return Response.json({
+        ok: true,
+        decision: "pending_naming",
+        chosenName,
+        sponsorEmail,
+        emailAlertSent,
+        message: sponsorEmail
+          ? `Recebemos seu comprovante e o pedido de batismo como "${chosenName}"! Assim que nossa equipe confirmar o Pix, o nome entra no portal e enviaremos o Certificado Oficial diretamente para ${sponsorEmail}! 💌🐾`
+          : `Recebemos seu comprovante e o pedido de batismo como "${chosenName}"! Assim que nossa equipe confirmar o Pix, o nome aparecerá oficialmente no portal! 🐾`
+      });
     }
 
     return Response.json({
