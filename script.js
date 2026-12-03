@@ -932,7 +932,8 @@ function setupEventListeners() {
 
   if (customInput) {
     customInput.addEventListener("input", (e) => {
-      const val = parseFloat(e.target.value) || 5;
+      const normalized = String(e.target.value || "").replace(",", ".");
+      const val = Math.max(5, parseFloat(normalized) || 5);
       currentSponsorship.amount = val;
       updateNamingFieldVisibility();
     });
@@ -1228,6 +1229,19 @@ function goToStep2() {
   const nameInput = document.getElementById("sponsor-name-input");
   const msgInput = document.getElementById("sponsor-message-input");
   const chosenNameInput = document.getElementById("chosen-cat-name-input");
+  const checkedRadio = document.querySelector("input[name='gift-option']:checked");
+  const customInput = document.getElementById("custom-amount-input");
+
+  if (checkedRadio) {
+    if (checkedRadio.value === "custom") {
+      const normalized = String(customInput?.value || "").replace(",", ".");
+      currentSponsorship.amount = Math.max(5, parseFloat(normalized) || 5);
+      currentSponsorship.giftName = "Presente de Coração";
+    } else {
+      currentSponsorship.amount = parseFloat(checkedRadio.value) || 15;
+      currentSponsorship.giftName = checkedRadio.closest(".gift-radio-card")?.getAttribute("data-name") || "Presente de Natal";
+    }
+  }
 
   currentSponsorship.sponsorName = sanitizeSponsorField(nameInput?.value, 80, "Padrinho Noel Anônimo");
   currentSponsorship.message = sanitizeSponsorField(msgInput?.value, 200, "");
@@ -1328,6 +1342,19 @@ function renderQrCode(text) {
 // =================================================================
 let isSubmittingSponsorship = false;
 
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = typeof reader.result === "string" ? reader.result : "";
+      const idx = res.indexOf(",");
+      resolve(idx >= 0 ? res.slice(idx + 1) : res);
+    };
+    reader.onerror = () => reject(new Error("Falha ao ler arquivo."));
+    reader.readAsDataURL(file);
+  });
+}
+
 async function finishSponsorship() {
   if (isSubmittingSponsorship) return;
 
@@ -1360,7 +1387,21 @@ async function finishSponsorship() {
 
   try {
     // 1. Subir comprovante para o bucket PRIVADO 'comprovantes' no Supabase Storage
-    const receiptPath = await uploadReceiptToSupabase(catKey, currentSponsorship.receiptFile);
+    const receiptFile = currentSponsorship.receiptFile;
+    const receiptPath = await uploadReceiptToSupabase(catKey, receiptFile);
+
+    // Preparar base64 para leitura imediata pela IA no servidor (até 3 MB — evita download redundante do Storage)
+    let fileBase64 = null;
+    let fileMimeType = null;
+    if (receiptFile.size <= 3 * 1024 * 1024) {
+      try {
+        const meta = resolveReceiptFileMeta(receiptFile);
+        fileBase64 = await fileToBase64(receiptFile);
+        fileMimeType = meta ? meta.contentType : (receiptFile.type || "image/jpeg");
+      } catch (readErr) {
+        console.warn("Fallback para leitura via Storage:", readErr);
+      }
+    }
 
     // 2. Validar o comprovante no backend seguro (/api/verify-receipt com Gemini Vision + SHA-256)
     let verifyData = null;
@@ -1374,6 +1415,8 @@ async function finishSponsorship() {
           gift: cleanGiftName,
           expectedAmount: currentSponsorship.amount || 15,
           receiptPath,
+          fileBase64,
+          fileMimeType,
           chosenName: cleanChosenName,
           isUnnamed: Boolean(cat.isUnnamed)
         })

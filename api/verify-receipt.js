@@ -1,9 +1,9 @@
 import crypto from "node:crypto";
 
-const SUPABASE_URL = process.env.SUPABASE_URL || "https://gjuuuknakxnjisgifhzn.supabase.co";
-const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
-const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+const SUPABASE_URL = (process.env.SUPABASE_URL || "https://gjuuuknakxnjisgifhzn.supabase.co").trim();
+const SUPABASE_SECRET_KEY = (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
+const GEMINI_MODEL = (process.env.GEMINI_MODEL || "gemini-2.5-flash").trim();
 const RECEIPTS_BUCKET = "comprovantes";
 const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
 
@@ -28,28 +28,44 @@ function sanitizeText(value, maxLen = 80, fallback = "") {
 }
 
 function supabaseHeaders(extra = {}) {
-  return {
+  const headers = {
     apikey: SUPABASE_SECRET_KEY,
-    Authorization: `Bearer ${SUPABASE_SECRET_KEY}`,
     ...extra
   };
+  // Novas chaves opacas sb_secret_... não são JWTs e não devem ir em Authorization: Bearer no Storage
+  if (SUPABASE_SECRET_KEY && !SUPABASE_SECRET_KEY.startsWith("sb_secret_")) {
+    headers.Authorization = `Bearer ${SUPABASE_SECRET_KEY}`;
+  }
+  return headers;
 }
 
 async function downloadReceiptFromStorage(receiptPath) {
-  const url = `${SUPABASE_URL}/storage/v1/object/${RECEIPTS_BUCKET}/${receiptPath}`;
-  const res = await fetch(url, { headers: supabaseHeaders() });
-  if (!res.ok) {
-    throw new Error(`STORAGE_FETCH_FAILED_${res.status}`);
+  const endpoints = [
+    `${SUPABASE_URL}/storage/v1/object/${RECEIPTS_BUCKET}/${receiptPath}`,
+    `${SUPABASE_URL}/storage/v1/object/authenticated/${RECEIPTS_BUCKET}/${receiptPath}`
+  ];
+
+  let lastStatus = 0;
+  let lastErrBody = "";
+
+  for (const url of endpoints) {
+    const res = await fetch(url, { headers: supabaseHeaders() });
+    if (res.ok) {
+      const arrayBuf = await res.arrayBuffer();
+      const buffer = Buffer.from(arrayBuf);
+      if (buffer.length === 0 || buffer.length > MAX_RECEIPT_BYTES) {
+        throw new Error("INVALID_FILE_SIZE");
+      }
+      const ext = (receiptPath.split(".").pop() || "").toLowerCase();
+      const headerMime = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      const mimeType = EXT_TO_MIME[ext] || headerMime || "image/jpeg";
+      return { buffer, mimeType };
+    }
+    lastStatus = res.status;
+    lastErrBody = await res.text().catch(() => "");
   }
-  const arrayBuf = await res.arrayBuffer();
-  const buffer = Buffer.from(arrayBuf);
-  if (buffer.length === 0 || buffer.length > MAX_RECEIPT_BYTES) {
-    throw new Error("INVALID_FILE_SIZE");
-  }
-  const ext = (receiptPath.split(".").pop() || "").toLowerCase();
-  const headerMime = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-  const mimeType = EXT_TO_MIME[ext] || headerMime || "image/jpeg";
-  return { buffer, mimeType };
+
+  throw new Error(`STORAGE_FETCH_FAILED_${lastStatus}:${lastErrBody.slice(0, 160)}`);
 }
 
 async function findDuplicateReceiptHash(receiptHash) {
@@ -188,16 +204,29 @@ export async function POST(request) {
       chosenName = "";
     }
 
-    // 1. Baixar o comprovante privado do Supabase Storage e calcular SHA-256
-    let fileData;
-    try {
-      fileData = await downloadReceiptFromStorage(receiptPath);
-    } catch (err) {
-      console.error("Failed to fetch uploaded receipt:", err.message);
-      return Response.json(
-        { ok: false, decision: "rejected", message: "Não encontramos o arquivo do comprovante. Tente anexar novamente." },
-        { status: 400 }
-      );
+    // 1. Obter os bytes do comprovante (direto do payload base64 ou baixando do Storage para arquivos maiores)
+    let fileData = null;
+    if (typeof body.fileBase64 === "string" && body.fileBase64.length > 0) {
+      const cleanedB64 = body.fileBase64.replace(/^data:[^;]+;base64,/, "").trim();
+      const buffer = Buffer.from(cleanedB64, "base64");
+      if (buffer.length > 0 && buffer.length <= MAX_RECEIPT_BYTES) {
+        const ext = (receiptPath.split(".").pop() || "").toLowerCase();
+        const rawMime = typeof body.fileMimeType === "string" ? body.fileMimeType.trim().toLowerCase() : "";
+        const mimeType = EXT_TO_MIME[ext] || rawMime || "image/jpeg";
+        fileData = { buffer, mimeType };
+      }
+    }
+
+    if (!fileData) {
+      try {
+        fileData = await downloadReceiptFromStorage(receiptPath);
+      } catch (err) {
+        console.error("Failed to fetch uploaded receipt:", err.message);
+        return Response.json(
+          { ok: false, decision: "rejected", message: "Não encontramos o arquivo do comprovante. Tente anexar novamente." },
+          { status: 400 }
+        );
+      }
     }
 
     const receiptHash = crypto.createHash("sha256").update(fileData.buffer).digest("hex");
