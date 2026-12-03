@@ -132,18 +132,52 @@ async function callGeminiGenerateContent(modelId, payload) {
   });
 }
 
+function parseExtractedAmount(val) {
+  if (typeof val === "number" && Number.isFinite(val)) {
+    return Number(val.toFixed(2));
+  }
+  if (typeof val === "string") {
+    const cleaned = val.replace(/[^\d.,]/g, "").trim();
+    if (!cleaned) return null;
+    // Formato brasileiro (ex: "1.200,50" ou "100,00") vs formato ponto ("100.00")
+    const normalized = cleaned.includes(",")
+      ? cleaned.replace(/\./g, "").replace(",", ".")
+      : cleaned;
+    const parsed = Number(normalized);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Number(parsed.toFixed(2));
+    }
+  }
+  return null;
+}
+
+function recipientMatchesByText(recipient) {
+  if (typeof recipient !== "string" || !recipient.trim()) return false;
+  const norm = recipient
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (norm.includes("padrinhogatos")) return true;
+  if (norm.includes("mansao dos cats")) return true;
+  if (norm.includes("456.798") || norm.includes("456798")) return true;
+  if (norm.includes("fernanda") && (norm.includes("gagliano") || norm.includes("alves") || /\bfernanda\s+g\b/.test(norm))) {
+    return true;
+  }
+  return false;
+}
+
 async function analyzeReceiptWithGemini(buffer, mimeType, expectedAmount) {
   const prompt = [
-    "Você é um auditor rigoroso de comprovantes de pagamento Pix brasileiros para a ONG Mansão dos Cats.",
-    "Analise o arquivo (imagem ou PDF) enviado e responda APENAS em JSON válido com os campos:",
-    '- "is_payment_receipt": boolean (true apenas se for um comprovante bancário/Pix real; false para selfies, memes, fotos de gatos, telas em branco ou telas de erro).',
-    '- "is_completed": boolean (true apenas se o pagamento já foi CONCLUÍDO/EFETIVADO/REALIZADO; false se for "Agendado", "Pendente", "Cancelado", "Em análise" ou tela de confirmação antes de pagar).',
-    '- "recipient_matches": boolean (true se o recebedor/favorecido/destinatário contiver "FERNANDA" com "GAGLIANO" ou "ALVES", OU contiver a chave Pix "padrinhogatos@gmail.com", OU "Mansao dos Cats" / "Mansão dos Cats").',
-    '- "extracted_recipient": string ou null (nome ou chave do recebedor lido no comprovante).',
-    '- "extracted_amount": number ou null (valor numérico em reais BRL, ex: 100.0 para R$ 100,00; 15.0 para R$ 15,00).',
+    "Você analisa comprovantes de Pix brasileiros de QUALQUER banco (Nubank, Itaú, Bradesco, Santander, Banco do Brasil, Caixa, Inter, C6, PicPay, Mercado Pago, PagBank, Sicredi, Sicoob, Neon, BTG, etc.) para a ONG Mansão dos Cats.",
+    "Seja prático e tolerante a cortes de tela e layouts diferentes entre bancos. Responda APENAS em JSON válido:",
+    '- "is_payment_receipt": boolean (true se for qualquer comprovante/print/PDF de transferência Pix ou pagamento bancário; false apenas se claramente NÃO for comprovante, como foto de pessoa, gato ou meme).',
+    '- "is_completed": boolean (true se parecer um comprovante já enviado/realizado — ex: "Pix enviado", "Transferência enviada/realizada", "Pagamento realizado", "Comprovante Pix", ou tem data/hora/ID de transação; false APENAS se disser claramente "Agendado", "Cancelado", "Recusado", "Falhou" ou for tela ANTES de pagar com botão "Confirmar/Pagar").',
+    '- "recipient_matches": boolean (true se o destinatário/recebedor/favorecido tiver "Fernanda" junto com "Gagliano" ou "Alves" mesmo abreviado, OU chave "padrinhogatos@gmail.com", OU CPF com "456.798", OU "Mansão dos Cats").',
+    '- "extracted_recipient": string ou null (nome, CPF parcial ou chave do destinatário lido).',
+    '- "extracted_amount": number ou null (valor pago em reais como número decimal, ex: 100.0 ou 15.0).',
     '- "confidence": "high" | "medium" | "low".',
-    '- "reason": string curta em português (máximo 140 caracteres) resumindo o que foi encontrado.',
-    `Valor mínimo esperado pelo doador neste envio: R$ ${expectedAmount.toFixed(2)}.`
+    '- "reason": string curta em português (máximo 120 caracteres) resumindo banco, valor e recebedor.',
+    `Valor mínimo esperado: R$ ${expectedAmount.toFixed(2)}.`
   ].join("\n");
 
   const payload = {
@@ -166,8 +200,8 @@ async function analyzeReceiptWithGemini(buffer, mimeType, expectedAmount) {
     }
   };
 
-  // Cadeia de failover: se o modelo principal estiver congestionado (503/429) ou 404, troca automaticamente pro Lite / próximo disponível
-  const candidates = [GEMINI_MODEL, "gemini-flash-lite-latest"];
+  // Começa pelo Flash Lite (mais rápido e com muito mais cota gratuita contra 429/503) e faz failover pro Flash padrão + descoberta automática
+  const candidates = ["gemini-flash-lite-latest", GEMINI_MODEL];
   const tried = new Set();
   let lastStatus = 0;
   let lastErrBody = "";
@@ -357,10 +391,10 @@ export async function POST(request) {
       );
     }
 
-    const extractedAmount =
-      aiResult && typeof aiResult.extracted_amount === "number" && Number.isFinite(aiResult.extracted_amount)
-        ? Number(aiResult.extracted_amount.toFixed(2))
-        : null;
+    const extractedAmount = aiResult ? parseExtractedAmount(aiResult.extracted_amount) : null;
+    const recipientOk = Boolean(
+      aiResult && (aiResult.recipient_matches === true || recipientMatchesByText(aiResult.extracted_recipient))
+    );
 
     const amountOk = extractedAmount !== null && extractedAmount >= expectedAmount - 0.01;
     const namingAmountOk = !chosenName || (extractedAmount !== null && extractedAmount >= 99.99);
@@ -369,7 +403,7 @@ export async function POST(request) {
       aiResult &&
       aiResult.is_payment_receipt === true &&
       aiResult.is_completed === true &&
-      aiResult.recipient_matches === true &&
+      recipientOk &&
       amountOk &&
       namingAmountOk
     );
@@ -386,7 +420,7 @@ export async function POST(request) {
       const reasons = [];
       if (!aiResult.is_payment_receipt) reasons.push("documento não identificado claramente como comprovante");
       if (!aiResult.is_completed) reasons.push("pagamento não aparece como concluído");
-      if (!aiResult.recipient_matches) reasons.push(`recebedor lido: ${aiResult.extracted_recipient || "não identificado"}`);
+      if (!recipientOk) reasons.push(`recebedor lido: ${aiResult.extracted_recipient || "não identificado"}`);
       if (!amountOk) {
         reasons.push(
           extractedAmount !== null
