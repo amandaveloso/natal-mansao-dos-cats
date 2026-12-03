@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 const SUPABASE_URL = (process.env.SUPABASE_URL || "https://gjuuuknakxnjisgifhzn.supabase.co").trim();
 const SUPABASE_SECRET_KEY = (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
 const GEMINI_API_KEY = (process.env.GEMINI_API_KEY || "").trim();
-const GEMINI_MODEL = (process.env.GEMINI_MODEL || "gemini-2.5-flash").trim();
+const GEMINI_MODEL = (process.env.GEMINI_MODEL || "gemini-flash-latest").trim();
 const RECEIPTS_BUCKET = "comprovantes";
 const MAX_RECEIPT_BYTES = 5 * 1024 * 1024;
 
@@ -103,9 +103,37 @@ async function findApprovedCatName(catKey) {
   return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
 }
 
-async function analyzeReceiptWithGemini(buffer, mimeType, expectedAmount) {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+async function discoverLiveGeminiFlashModel() {
+  const listUrl = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+  const res = await fetch(listUrl, { signal: AbortSignal.timeout(5000) });
+  if (!res.ok) return null;
+  const data = await res.json();
+  const models = Array.isArray(data?.models) ? data.models : [];
+  const valid = models
+    .filter(m =>
+      Array.isArray(m.supportedGenerationMethods) &&
+      m.supportedGenerationMethods.includes("generateContent") &&
+      typeof m.name === "string" &&
+      /flash/i.test(m.name) &&
+      !/(tts|audio|image|embedding|live|robotics|computer-use)/i.test(m.name)
+    )
+    .map(m => m.name.replace(/^models\//, ""));
+  // Prefere versões estáveis mais recentes (ou lite como fallback)
+  valid.sort((a, b) => b.localeCompare(a));
+  return valid[0] || null;
+}
 
+async function callGeminiGenerateContent(modelId, payload) {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
+  return fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(10000)
+  });
+}
+
+async function analyzeReceiptWithGemini(buffer, mimeType, expectedAmount) {
   const prompt = [
     "Você é um auditor rigoroso de comprovantes de pagamento Pix brasileiros para a ONG Mansão dos Cats.",
     "Analise o arquivo (imagem ou PDF) enviado e responda APENAS em JSON válido com os campos:",
@@ -139,12 +167,15 @@ async function analyzeReceiptWithGemini(buffer, mimeType, expectedAmount) {
     }
   };
 
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(10000)
-  });
+  let res = await callGeminiGenerateContent(GEMINI_MODEL, payload);
+
+  // Se o alias/modelo der 404, descobre automaticamente o modelo Flash ativo na conta e tenta novamente!
+  if (res.status === 404) {
+    const discovered = await discoverLiveGeminiFlashModel();
+    if (discovered && discovered !== GEMINI_MODEL) {
+      res = await callGeminiGenerateContent(discovered, payload);
+    }
+  }
 
   if (!res.ok) {
     const errBody = await res.text().catch(() => "");
