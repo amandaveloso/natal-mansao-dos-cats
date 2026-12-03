@@ -162,28 +162,42 @@ export async function POST(request) {
     if (requiresManualNamingApproval) {
       const rowId = inserted?.id || (await findRowIdByReceiptPath(receiptPath).catch(() => null));
       let emailAlertSent = false;
+      let emailStatusNote = "";
 
-      if (rowId) {
-        try {
-          const receiptSignedUrl = await createSignedReceiptUrl(receiptPath, 604800);
-          const token = signApprovalToken(rowId, catKey, chosenName);
-          const approveUrl = `${SITE_URL}/api/approve-naming?id=${encodeURIComponent(rowId)}&token=${encodeURIComponent(token)}`;
-          const mailRes = await sendAdminNamingAlertEmail({
-            id: rowId,
-            catKey,
-            sponsorName,
-            sponsorEmail,
-            gift,
-            amount: expectedAmount,
-            chosenName,
-            receiptPath,
-            receiptSignedUrl,
-            approveUrl
-          });
-          emailAlertSent = Boolean(mailRes?.sent);
-        } catch (mailErr) {
-          console.error("Failed to send admin naming alert email:", mailErr);
-        }
+      try {
+        const receiptSignedUrl = await createSignedReceiptUrl(receiptPath, 604800);
+        const approveUrl = rowId
+          ? `${SITE_URL}/api/approve-naming?id=${encodeURIComponent(rowId)}&token=${encodeURIComponent(signApprovalToken(rowId, catKey, chosenName))}`
+          : null;
+        const mailRes = await sendAdminNamingAlertEmail({
+          id: rowId || "?",
+          catKey,
+          sponsorName,
+          sponsorEmail,
+          gift,
+          amount: expectedAmount,
+          chosenName,
+          receiptPath,
+          receiptSignedUrl,
+          approveUrl
+        });
+        emailAlertSent = Boolean(mailRes?.sent);
+        emailStatusNote = emailAlertSent
+          ? `Alerta enviado por e-mail (ID #${rowId || "?"}).`
+          : `E-mail não enviado (${mailRes?.reason || "sem config GMAIL_USER/GMAIL_APP_PASSWORD"}).`;
+      } catch (mailErr) {
+        console.error("Failed to send admin naming alert email:", mailErr);
+        emailStatusNote = `Erro SMTP ao enviar alerta: ${sanitizeText(mailErr?.code || mailErr?.message || "desconhecido", 120)}`;
+      }
+
+      if (rowId && emailStatusNote) {
+        await supabaseFetch(`${SUPABASE_URL}/rest/v1/sponsors?id=eq.${rowId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", Prefer: "return=minimal" },
+          body: JSON.stringify({
+            ai_notes: sanitizeText(`Batismo ("${chosenName}"). ${emailStatusNote}`, 240)
+          })
+        }).catch(() => {});
       }
 
       return Response.json({
@@ -192,6 +206,7 @@ export async function POST(request) {
         chosenName,
         sponsorEmail,
         emailAlertSent,
+        emailStatusNote,
         message: sponsorEmail
           ? `Recebemos seu comprovante e o pedido de batismo como "${chosenName}"! Assim que nossa equipe confirmar o Pix, o nome entra no portal e enviaremos o Certificado Oficial diretamente para ${sponsorEmail}! 💌🐾`
           : `Recebemos seu comprovante e o pedido de batismo como "${chosenName}"! Assim que nossa equipe confirmar o Pix, o nome aparecerá oficialmente no portal! 🐾`

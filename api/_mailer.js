@@ -111,7 +111,9 @@ export function isMailerConfigured() {
 function getTransporter() {
   if (!isMailerConfigured()) return null;
   return nodemailer.createTransport({
-    service: "gmail",
+    host: "smtp.gmail.com",
+    port: 465,
+    secure: true,
     auth: {
       user: GMAIL_USER,
       pass: GMAIL_APP_PASSWORD
@@ -182,11 +184,19 @@ export async function sendAdminNamingAlertEmail({
                 </div>
                 ` : ""}
 
+                ${approveUrl ? `
                 <div style="text-align:center;margin:20px 0 12px;">
                   <a href="${escapeHtml(approveUrl)}" target="_blank" style="display:inline-block;background:linear-gradient(135deg,#10b981,#059669);color:#ffffff;text-decoration:none;font-weight:800;font-size:15px;padding:15px 28px;border-radius:12px;box-shadow:0 6px 16px rgba(16,185,129,0.32);">
                     ✅ Aprovar Batismo e Enviar Certificado
                   </a>
                 </div>
+                ` : `
+                <div style="text-align:center;margin:20px 0 12px;">
+                  <a href="https://supabase.com/dashboard/project/gjuuuknakxnjisgifhzn/editor" target="_blank" style="display:inline-block;background:linear-gradient(135deg,#10b981,#059669);color:#ffffff;text-decoration:none;font-weight:800;font-size:15px;padding:15px 28px;border-radius:12px;">
+                    📊 Abrir Tabela no Supabase para Aprovar
+                  </a>
+                </div>
+                `}
 
                 <p style="margin:14px 0 0;font-size:12px;color:#64748b;text-align:center;line-height:1.45;">
                   Ao clicar em aprovar, você verá uma tela de confirmação rápida. Quando confirmar, o nome <strong>${safeChosen}</strong> entra na hora no site e o Certificado Oficial é enviado automaticamente para <strong>${safeEmail}</strong>!
