@@ -394,6 +394,30 @@ h1, h2, h3, h4 {
   color: var(--festive-red);
 }
 
+.stat-number.warm {
+  color: #d97706;
+}
+
+.hero-multi-gift-note {
+  margin-top: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  padding: 8px 14px;
+  border-radius: var(--radius-md);
+  font-size: 0.86rem;
+  color: #124d56;
+  line-height: 1.4;
+  max-width: 560px;
+}
+
+.hero-multi-gift-note i {
+  color: var(--festive-red);
+  flex-shrink: 0;
+}
+
 .stat-label {
   font-size: 0.85rem;
   font-weight: 700;

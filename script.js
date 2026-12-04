@@ -657,16 +657,38 @@ function initSnow() {
   }
 }
 
-// Atualizar Contadores do Hero
+// Atualizar Contadores do Hero (Gatinhos, Presentes Doados e Padrinhos Únicos)
 function updateStats() {
   const totalEl = document.getElementById("stat-total-cats");
-  const sponsoredEl = document.getElementById("stat-sponsored-cats");
+  const giftsEl = document.getElementById("stat-total-gifts");
+  const donorsEl = document.getElementById("stat-total-donors");
 
   if (totalEl) totalEl.textContent = catsList.length;
-  if (sponsoredEl) {
-    const totalGifts = catsList.reduce((acc, cat) => acc + (cat.sponsorsCount || 0), 0);
-    sponsoredEl.textContent = totalGifts;
-  }
+
+  let totalGifts = 0;
+  const uniqueDonors = new Set();
+  let anonymousCount = 0;
+
+  catsList.forEach(cat => {
+    const sponsors = Array.isArray(cat.sponsors) ? cat.sponsors : [];
+    totalGifts += sponsors.length;
+    sponsors.forEach(s => {
+      const normalized = (s?.name || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!normalized || normalized.includes("anonimo")) {
+        anonymousCount += 1;
+      } else {
+        uniqueDonors.add(normalized);
+      }
+    });
+  });
+
+  if (giftsEl) giftsEl.textContent = totalGifts;
+  if (donorsEl) donorsEl.textContent = uniqueDonors.size + anonymousCount;
 }
 
 // Montar HTML individual de um card de gatinho
@@ -730,7 +752,7 @@ function buildCatCardHtml(cat) {
   const cardClasses = isUnnamed ? "cat-card unnamed-highlight" : "cat-card";
   const badgeText = needsName
     ? `🏷️ Batize com Vacina!`
-    : (giftsCount > 0 ? `${giftsCount} presente${giftsCount > 1 ? 's' : ''} ganho${giftsCount > 1 ? 's' : ''}` : 'Aguardando Noel 🎁');
+    : (giftsCount > 0 ? `${giftsCount} presente${giftsCount > 1 ? 's' : ''} recebido${giftsCount > 1 ? 's' : ''}` : 'Aguardando 1º presente 🎁');
   const sponsorBtnClass = needsName ? "btn-sponsor-cat btn-name-cat" : "btn-sponsor-cat";
   const sponsorBtnLabel = needsName
     ? `<i class="fa-solid fa-tag"></i> Apadrinhar ou Dar Nome`
@@ -767,7 +789,7 @@ function buildCatCardHtml(cat) {
 
         <div class="cat-gifts-badge">
           <i class="fa-solid fa-wand-magic-sparkles"></i> 
-          <span>${giftsCount === 0 ? 'Esperando o primeiro carinho de Natal!' : `${giftsCount} presente${giftsCount > 1 ? 's' : ''} garantido${giftsCount > 1 ? 's' : ''}! Continue doando ❤️`}</span>
+          <span>${giftsCount === 0 ? 'Esperando o primeiro carinho de Natal!' : `Já recebeu ${giftsCount} carinho${giftsCount > 1 ? 's' : ''} — pode receber muito mais! ❤️`}</span>
         </div>
 
         ${sponsorsHtml}
@@ -870,7 +892,17 @@ function setupEventListeners() {
       } else if (filter === "sem-nome") {
         renderCatsGrid(catsList.filter(c => c.isUnnamed));
       } else if (filter === "precisando") {
-        renderCatsGrid(catsList.filter(c => (c.sponsorsCount || 0) <= 0));
+        const zeroGifts = catsList.filter(c => (c.sponsorsCount || 0) <= 0);
+        if (zeroGifts.length > 0) {
+          renderCatsGrid(zeroGifts);
+        } else {
+          // Quando todos já ganharam ao menos 1 carinho, destaca quem recebeu menos presentes primeiro!
+          const minGifts = Math.min(...catsList.map(c => c.sponsorsCount || 0));
+          const needingMost = catsList
+            .filter(c => (c.sponsorsCount || 0) <= minGifts)
+            .sort((a, b) => getCatDisplayName(a).localeCompare(getCatDisplayName(b), "pt-BR", { sensitivity: "base" }));
+          renderCatsGrid(needingMost, { preserveOrder: true });
+        }
       } else if (filter === "apadrinhados") {
         const sorted = catsList
           .filter(c => (c.sponsorsCount || 0) >= 1)
