@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gateiros de Primeira Viagem — Guia Ilustrado | Mansão dos Cats</title>
+  <meta name="description" content="Guia ilustrado de 54 páginas da Mansão dos Cats para gateiros de primeira viagem e tutores apaixonados. Por R$ 15,00 — 100% revertido para os gatinhos resgatados da ONG!">
+
+  <!-- Open Graph / Compartilhamento -->
+  <meta property="og:title" content="Gateiros de Primeira Viagem — Guia Ilustrado da Mansão dos Cats">
+  <meta property="og:description" content="54 páginas ilustradas + 4 checklists imprimíveis para cuidar do seu gato com amor e segurança. Apenas R$ 15,00 — 100% revertido para a Mansão dos Cats!">
+  <meta property="og:image" content="https://natal-mansao-dos-cats.vercel.app/assets/ebook/ebook-capa.jpg">
+  <meta property="og:type" content="website">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/jpeg" href="assets/logo-mansao-dos-cats.jpg">
+
+  <!-- Google Fonts (Fredoka + Nunito — mesma família acolhedora da Mansão dos Cats) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+
+  <!-- Font Awesome Icons (com SRI) -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" integrity="sha384-iw3OoTErCYJJB9mCa8LNS2hbsQ7M3C0EpIsO/H5+EGAkPGc6rk+V8i04oW/K5xq0" crossorigin="anonymous" referrerpolicy="no-referrer">
+
+  <!-- QRCode.js & Confetti (com SRI) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" integrity="sha384-3zSEDfvllQohrq0PHL1fOXJuC/jSOO34H46t6UQfobFOmxE5BpjjaIJY5F2/bMnU" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js" integrity="sha384-HAH79XdRvHr6axVGh4xQWVCp14kcd32bNk4Xu0sHDHtFQ42n6BAM8ykvB47dGz6D" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+
+  <link rel="stylesheet" href="ebook.css">
+</head>
+<body>
+
+  <!-- Faixa Superior Solidária -->
+  <div class="solidary-bar">
+    <div class="container solidary-bar-inner">
+      <span><i class="fa-solid fa-heart"></i> <strong>100% solidário:</strong> todo o valor de R$ 15,00 vai direto para cuidar dos gatinhos resgatados da <strong>Mansão dos Cats</strong>!</span>
+      <button type="button" class="btn-bar-cta" data-open-buy>Garantir o Guia</button>
+    </div>
+  </div>
+
+  <!-- Cabeçalho -->
+  <header class="ebook-header">
+    <div class="container header-inner">
+      <a href="#topo" class="brand-link" aria-label="Mansão dos Cats - E-book Gateiros de Primeira Viagem">
+        <img src="assets/logo-mansao-dos-cats.jpg" alt="Logo Mansão dos Cats" class="brand-logo">
+        <div class="brand-text">
+          <strong>Mansão dos Cats</strong>
+          <span>#Adote • Guia Oficial de Cuidados</span>
+        </div>
+      </a>
+
+      <nav class="header-nav" aria-label="Navegação da página">
+        <a href="#para-quem">Para quem é</a>
+        <a href="#conteudo">O que tem dentro</a>
+        <a href="#impacto">Impacto na ONG</a>
+        <a href="#duvidas">Dúvidas</a>
+        <button type="button" class="btn-nav-cta" data-open-buy>
+          <i class="fa-solid fa-book-open"></i> Quero o Guia — R$ 15
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Hero Editorial -->
+  <section class="hero-section" id="topo">
+    <div class="hero-bg-wash" aria-hidden="true"></div>
+    <div class="container hero-grid">
+      <div class="hero-copy">
+        <div class="hero-pill">
+          <span>📖 Edição 1 • Guia Ilustrado da Mansão dos Cats</span>
+        </div>
+
+        <h1 class="hero-title">
+          Tudo o que seu gato precisa para ser <span class="accent-caramel">saudável e feliz</span> — enquanto você <span class="accent-teal">ajuda a ONG</span>!
+        </h1>
+
+        <p class="hero-lead">
+          O e-book <strong>Gateiros de Primeira Viagem</strong> reúne <strong>54 páginas ilustradas</strong> com preparos, cuidados práticos e dicas que salvam vidas. Perfeito para quem vai receber o primeiro gatinho <strong>e também para quem já tem gato</strong> e quer oferecer uma rotina ainda melhor!
+        </p>
+
+        <div class="hero-heart-note">
+          <div class="heart-note-icon"><i class="fa-solid fa-paw"></i></div>
+          <p>
+            <strong>100% do valor arrecadado (R$ 15,00)</strong> vai integralmente para a <strong>Mansão dos Cats</strong> (Guarujá/SP) comprar ração, sachês, areia, vacinas e cuidados veterinários para os gatinhos resgatados.
+          </p>
+        </div>
+
+        <div class="hero-cta-row">
+          <button type="button" class="btn-primary-lg" data-open-buy>
+            <i class="fa-solid fa-heart"></i> Quero Meu E-book por R$ 15,00
+          </button>
+          <a href="#conteudo" class="btn-outline-lg">
+            <i class="fa-solid fa-list-check"></i> Ver os 9 Capítulos
+          </a>
+        </div>
+
+        <div class="hero-meta-badges">
+          <div class="meta-badge">
+            <i class="fa-solid fa-book-open-reader"></i>
+            <span><strong>54 páginas</strong> ilustradas</span>
+          </div>
+          <div class="meta-badge">
+            <i class="fa-solid fa-layer-group"></i>
+            <span><strong>9 capítulos</strong> completos</span>
+          </div>
+          <div class="meta-badge">
+            <i class="fa-solid fa-print"></i>
+            <span><strong>4 checklists</strong> imprimíveis</span>
+          </div>
+          <div class="meta-badge">
+            <i class="fa-solid fa-envelope-open-text"></i>
+            <span><strong>PDF no seu e-mail</strong> após Pix</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mockup 3D da Capa Real do E-book -->
+      <div class="hero-visual">
+        <div class="book-stage">
+          <div class="book-glow" aria-hidden="true"></div>
+          <div class="book-frame">
+            <img src="assets/ebook/ebook-capa.jpg" alt="Capa do e-book Gateiros de Primeira Viagem - Edição 1 - Mansão dos Cats" class="book-cover-img">
+          </div>
+          <div class="floating-price-tag">
+            <span class="tag-kicker">Valor solidário</span>
+            <strong>R$ 15,00</strong>
+            <span class="tag-sub">100% para a ONG 💛</span>
+          </div>
+          <div class="floating-pages-pill">
+            <i class="fa-solid fa-star"></i> 54 páginas em PDF
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Para Quem É Este Guia -->
+  <section class="audience-section" id="para-quem">
+    <div class="container">
+      <div class="section-head">
+        <span class="section-eyebrow">Feito com amor e experiência de resgate</span>
+        <h2>Para quem foi feito este guia?</h2>
+        <p>Mais do que um manual de adoção: é um companheiro de cabeceira para transformar a convivência com seu felino em parceria, respeito e carinho.</p>
+      </div>
+
+      <div class="audience-layout">
+        <div class="audience-cards">
+          <article class="audience-card card-honey">
+            <div class="audience-icon"><i class="fa-solid fa-house"></i></div>
+            <h3>Para Gateiros de Primeira Viagem</h3>
+            <p>Vai adotar seu primeiro gato ou ele acabou de chegar? Descubra exatamente como preparar a casa, montar o enxoval sem gastar à toa, acertar nos primeiros 30 dias e criar um vínculo cheio de confiança.</p>
+            <ul class="mini-check-list">
+              <li><i class="fa-solid fa-check"></i> O que preparar antes de ele cruzar a porta</li>
+              <li><i class="fa-solid fa-check"></i> O que perguntar à ONG no dia da adoção</li>
+              <li><i class="fa-solid fa-check"></i> Como conquistar o carinho sem forçar o ritmo</li>
+            </ul>
+          </article>
+
+          <article class="audience-card card-teal">
+            <div class="audience-icon"><i class="fa-solid fa-cat"></i></div>
+            <h3>Para Quem Já Tem Gato em Casa</h3>
+            <p>Já é tutor(a) apaixonado(a) e quer dar uma vida ainda mais longa e saudável pro seu bichano? O guia traz detalhes que muita gente só descobre tarde demais — da hidratação à saúde urinária e enriquecimento do lar.</p>
+            <ul class="mini-check-list">
+              <li><i class="fa-solid fa-check"></i> Evitar estresse nos bigodes e doenças renais</li>
+              <li><i class="fa-solid fa-check"></i> Salvar o sofá e adaptar brincadeiras por idade</li>
+              <li><i class="fa-solid fa-check"></i> Identificar sinais silenciosos de emergência</li>
+            </ul>
+          </article>
+        </div>
+
+        <figure class="audience-art-card">
+          <img src="assets/ebook/ebook-jornada.jpg" alt="Ilustração do e-book mostrando os cuidados com o gatinho: alimentação, caminha, carinho, veterinário e checklists" loading="lazy">
+          <figcaption>
+            <i class="fa-solid fa-paintbrush"></i> Ilustrações em aquarela exclusivas em todo o e-book — gostoso de ler no celular, tablet ou impresso!
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6 Motivos Para Ter o Guia -->
+  <section class="reasons-section" id="motivos">
+    <div class="container">
+      <div class="section-head">
+        <span class="section-eyebrow">Cuidado que evita sustos e gastos inesperados</span>
+        <h2>Por que este e-book vale cada página?</h2>
+        <p>Em vez de ficar perdido(a) em dicas contraditórias na internet, tenha tudo organizado com carinho em um único guia prático.</p>
+      </div>
+
+      <div class="reasons-grid">
+        <div class="reason-card">
+          <span class="reason-dot dot-rose"><i class="fa-solid fa-shield-cat"></i></span>
+          <h3>Casa 100% à prova de sustos</h3>
+          <p>Telas de proteção, plantas tóxicas que parecem inofensivas, fios, janelas basculantes e até o hábito vital de conferir a máquina de lavar.</p>
+        </div>
+
+        <div class="reason-card">
+          <span class="reason-dot dot-honey"><i class="fa-solid fa-bowl-food"></i></span>
+          <h3>Comida e água do jeito certo</h3>
+          <p>Como fazer transição alimentar sem dor de barriga, ler rótulos de ração, escolher fontes e quais alimentos humanos são proibidos.</p>
+        </div>
+
+        <div class="reason-card">
+          <span class="reason-dot dot-teal"><i class="fa-solid fa-box-open"></i></span>
+          <h3>Caixa de areia sem estresse</h3>
+          <p>A regra de ouro (<code>n + 1</code>), tamanho ideal da caixa, escolha da areia sem perfumes tóxicos e o que investigar se ele fizer xixi fora.</p>
+        </div>
+
+        <div class="reason-card">
+          <span class="reason-dot dot-sage"><i class="fa-solid fa-stethoscope"></i></span>
+          <h3>Saúde e sinais de alerta</h3>
+          <p>Calendário de vacinas (V3/V4/V5, FeLV, antirrábica), castração, alerta sobre antipulgas de cães e como saber quando correr ao veterinário.</p>
+        </div>
+
+        <div class="reason-card">
+          <span class="reason-dot dot-honey"><i class="fa-solid fa-couch"></i></span>
+          <h3>Brincadeiras que salvam o sofá</h3>
+          <p>Como posicionar arranhadores, enriquecer a casa verticalmente e adaptar a brincadeira de caça para filhotes, adultos e gatos sêniors (10+ anos).</p>
+        </div>
+
+        <div class="reason-card">
+          <span class="reason-dot dot-rose"><i class="fa-solid fa-heart-pulse"></i></span>
+          <h3>Adaptação com outros pets e viagens</h3>
+          <p>Passo a passo seguro para apresentar outro gato ou cachorro, planejamento financeiro realista e o que fazer em viagens ou caso o gato escape.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Prévia das Ilustrações + Sumário Completo dos 9 Capítulos -->
+  <section class="chapters-section" id="conteudo">
+    <div class="container">
+      <div class="section-head">
+        <span class="section-eyebrow">54 páginas organizadas passo a passo</span>
+        <h2>Espie o que você vai encontrar dentro do guia</h2>
+        <p>Do preparo antes da chegada até a rotina de saúde, brincadeiras e ferramentas práticas para imprimir e usar no dia a dia.</p>
+      </div>
+
+      <!-- Galeria de Ilustrações Reais do E-book -->
+      <div class="preview-strip">
+        <figure class="preview-tile">
+          <img src="assets/ebook/ebook-chegada.jpg" alt="Gatinho entrando no novo lar com placa Bem-vindo" loading="lazy">
+          <figcaption>A chegada acolhedora</figcaption>
+        </figure>
+        <figure class="preview-tile">
+          <img src="assets/ebook/ebook-seguranca.jpg" alt="Gatinho seguro olhando pela janela telada" loading="lazy">
+          <figcaption>Casa segura e telada</figcaption>
+        </figure>
+        <figure class="preview-tile">
+          <img src="assets/ebook/ebook-hidratacao.jpg" alt="Gatinho bebendo água fresca na fonte" loading="lazy">
+          <figcaption>Hidratação e nutrição</figcaption>
+        </figure>
+        <figure class="preview-tile">
+          <img src="assets/ebook/ebook-carinho.jpg" alt="Tutora oferecendo a mão com carinho ao gatinho" loading="lazy">
+          <figcaption>Vínculo e respeito</figcaption>
+        </figure>
+      </div>
+
+      <!-- Sumário em Estilo Editorial (igual às páginas 4-5 do PDF!) -->
+      <div class="toc-wrapper">
+        <div class="toc-header">
+          <div>
+            <span class="toc-badge">Sumário Completo</span>
+            <h3>9 Capítulos Essenciais + 4 Ferramentas Imprimíveis</h3>
+          </div>
+          <span class="toc-pages-count"><i class="fa-regular fa-file-pdf"></i> 54 páginas</span>
+        </div>
+
+        <div class="toc-grid">
+          <div class="toc-item bar-honey">
+            <div class="toc-num">01</div>
+            <div class="toc-info">
+              <div class="toc-top">
+                <h4>Antes da chegada</h4>
+                <span class="toc-pg">p. 06</span>
+              </div>
+              <p>Cantinho inicial, telas e perigos ocultos, plantas tóxicas, enxoval ergonômico e o que perguntar à ONG.</p>
+            </div>
+          </div>
+
+          <div class="toc-item bar-rose">
+            <div class="toc-num">02</div>
+            <div class="toc-info">
+              <div class="toc-top">
+                <h4>Os primeiros dias</h4>
+                <span class="toc-pg">p. 14</span>
+              </div>
+              <p>A chegada no cômodo preparado, o que observar, sinais de carinho e convivência tranquila com crianças.</p>
+            </div>
+          </div>
+
+          <div class="toc-item bar-teal">
+            <div class="toc-num">03</div>
+            <div class="toc-info">
+              <div class="toc-top">
+                <h4>Comida e água</h4>
+                <span class="toc-pg">p. 18</span>
+              </div>
+              <p>Transição alimentar gradual, leitura de rótulos, fases da vida, hidratação com fontes e alimentos proibidos.</p>
+            </div>
+          </div>
+
+          <div class="toc-item bar-honey">
+            <div class="toc-num">04</div>
+            <div class="toc-info">
+              <div class="toc-top">
+                <h4>O banheiro do gato</h4>
+                <span class="toc-pg">p. 24</span>
+              </div>
+              <p>Quantas caixas ter, onde posicionar, escolha da areia ideal, higiene diária e como lidar com xixi fora do lugar.</p>
+            </div>
+          </div>
+
+          <div class="toc-item bar-rose">
+            <div class="toc-num">05</div>
+            <div class="toc-info">
+              <div class="toc-top">
+                <h4>Saúde e cuidados de rotina</h4>
+                <span class="toc-pg">p. 28</span>
+              </div>
+              <p>Primeira consulta, vacinas essenciais, vermífugo, castração e cuidados com pelo, unhas, dentes, olhos e orelhas.</p>
+            </div>
+          </div>
+
+          <div class="toc-item bar-teal">
+            <div class="toc-num">06</div>
+            <div class="toc-info">
+              <div class="toc-top">
+                <h4>Quando procurar ajuda</h4>
+                <span class="toc-pg">p. 33</span>
+              </div>
+              <p>Lista clara dos sinais de emergência imediata e dos alertas que pedem contato rápido com o veterinário.</p>
+            </div>
+          </div>
+
+          <div class="toc-item bar-honey">
+            <div class="toc-num">07</div>
+            <div class="toc-info">
+              <div class="toc-top">
+                <h4>Brincar, arranhar e descansar</h4>
+                <span class="toc-pg">p. 35</span>
+              </div>
+              <p>Arranhadores, brincadeira de caça, enriquecimento vertical e estímulos sob medida de filhotes a sêniors 10+.</p>
+            </div>
+          </div>
+
+          <div class="toc-item bar-rose">
+            <div class="toc-num">08</div>
+            <div class="toc-info">
+              <div class="toc-top">
+                <h4>O encontro com outros animais</h4>
+                <span class="toc-pg">p. 44</span>
+              </div>
+              <p>Protocolo gradual e sem trauma para apresentar o novo gato a outros felinos e também a cães da casa.</p>
+            </div>
+          </div>
+
+          <div class="toc-item bar-teal">
+            <div class="toc-num">09</div>
+            <div class="toc-info">
+              <div class="toc-top">
+                <h4>Planejamento financeiro e viagens</h4>
+                <span class="toc-pg">p. 48</span>
+              </div>
+              <p>Custos na chegada, mensal e anual, reserva de imprevistos, guia para cuidador em viagens e plano se o gato escapar.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4 Ferramentas Práticas Imprimíveis -->
+        <div class="bonus-box">
+          <div class="bonus-head">
+            <span class="bonus-pill"><i class="fa-solid fa-gift"></i> Bônus Inclusos (pp. 51–54)</span>
+            <h4>4 Ferramentas Práticas Prontas para Imprimir ou Preencher</h4>
+          </div>
+          <div class="bonus-grid">
+            <div class="bonus-card">
+              <i class="fa-solid fa-clipboard-check"></i>
+              <strong>Checklist da casa segura</strong>
+              <span>Revise telas, plantas, janelas e frestas antes da chegada.</span>
+            </div>
+            <div class="bonus-card">
+              <i class="fa-solid fa-calendar-days"></i>
+              <strong>Plano dos próximos dias</strong>
+              <span>Organize adaptação, alimentação e rotina sem esquecer nada.</span>
+            </div>
+            <div class="bonus-card">
+              <i class="fa-solid fa-file-medical"></i>
+              <strong>Ficha de adoção e 1ª consulta</strong>
+              <span>Histórico, peso, vacinas e perguntas para levar ao vet.</span>
+            </div>
+            <div class="bonus-card">
+              <i class="fa-solid fa-phone-volume"></i>
+              <strong>Cartão de urgências</strong>
+              <span>Para deixar na geladeira com vet 24h e contatos de emergência.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Seção Emocional: 100% Revertido para a Mansão dos Cats -->
+  <section class="impact-section" id="impacto">
+    <div class="container">
+      <div class="impact-card">
+        <div class="impact-text">
+          <div class="impact-badge">
+            <img src="assets/logo-mansao-dos-cats.jpg" alt="Mansão dos Cats" class="impact-mini-logo">
+            <span>Mansão dos Cats • Guarujá/SP</span>
+          </div>
+
+          <h2>Quando você compra este guia, você não cuida só do seu gato — <span class="impact-highlight">você salva outros!</span></h2>
+
+          <p>
+            A <strong>Mansão dos Cats</strong> é um projeto independente de resgate e proteção animal que acolhe, trata, vacina, castra e dá amor a dezenas de gatinhos que foram abandonados ou viveram nas ruas — até encontrarem o tão sonhado <em>lar do amor</em>.
+          </p>
+
+          <p>
+            <strong>100% dos R$ 15,00</strong> de cada e-book vendido vai direto para manter esse trabalho vivo. Um gesto simples para você significa barriguinha cheia, remédio em dia e esperança para quem ainda espera uma família.
+          </p>
+
+          <div class="impact-equivalents">
+            <div class="equiv-pill">
+              <span class="equiv-emoji">🍲</span>
+              <div>
+                <strong>Ração & Sachês</strong>
+                <span>Refeições quentinhas e nutritivas</span>
+              </div>
+            </div>
+            <div class="equiv-pill">
+              <span class="equiv-emoji">💉</span>
+              <div>
+                <strong>Vacinas & Vermífugos</strong>
+                <span>Proteção contra doenças graves</span>
+              </div>
+            </div>
+            <div class="equiv-pill">
+              <span class="equiv-emoji">🏠</span>
+              <div>
+                <strong>Areia & Cuidados Vet</strong>
+                <span>Conforto e saúde até a adoção</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="impact-actions">
+            <button type="button" class="btn-impact-cta" data-open-buy>
+              <i class="fa-solid fa-hand-holding-heart"></i> Quero Ajudar a ONG e Garantir o E-book
+            </button>
+            <a href="https://www.instagram.com/mansaodoscats/" target="_blank" rel="noopener noreferrer" class="btn-impact-ig">
+              <i class="fa-brands fa-instagram"></i> Conhecer @mansaodoscats
+            </a>
+          </div>
+        </div>
+
+        <div class="impact-quote-panel">
+          <div class="quote-illustration">
+            <img src="assets/ebook/ebook-capa.jpg" alt="Capa do guia Gateiros de Primeira Viagem" loading="lazy">
+          </div>
+          <blockquote>
+            “Cuidar de um gato é uma jornada de parceria, respeito e carinho. Ao comprar este guia, você apoia o trabalho da Mansão dos Cats e ajuda a ONG a continuar cuidando dos gatos que ainda esperam por um lar.”
+          </blockquote>
+          <span class="quote-author">— Equipe Mansão dos Cats 🐾</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Como Funciona a Compra e Entrega -->
+  <section class="how-section" id="como-funciona">
+    <div class="container">
+      <div class="section-head">
+        <span class="section-eyebrow">Simples, rápido e 100% transparente</span>
+        <h2>Como recebo o meu e-book?</h2>
+        <p>Em menos de 2 minutinhos você faz o Pix solidário direto para a conta da ONG e recebe o PDF completo no seu e-mail.</p>
+      </div>
+
+      <div class="steps-grid">
+        <div class="step-card">
+          <div class="step-num">1</div>
+          <h3>Informe seu nome e e-mail</h3>
+          <p>Clique no botão abaixo e informe o e-mail certinho onde você quer receber o arquivo completo em PDF.</p>
+        </div>
+
+        <div class="step-card">
+          <div class="step-num">2</div>
+          <h3>Faça o Pix de R$ 15,00</h3>
+          <p>Use o QR Code ou Pix Copia e Cola direto para a conta oficial da <strong>Mansão dos Cats</strong> e anexe o comprovante.</p>
+        </div>
+
+        <div class="step-card">
+          <div class="step-num">3</div>
+          <h3>Receba o PDF no seu e-mail</h3>
+          <p>Assim que nossa equipe confirmar o Pix rapidinho, enviaremos um e-mail super especial com o <strong>PDF completo anexado</strong>!</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Oferta Final / Caixa de Compra -->
+  <section class="offer-section">
+    <div class="container">
+      <div class="offer-card">
+        <div class="offer-left">
+          <span class="offer-tag">💛 Edição Solidária • 100% para a Mansão dos Cats</span>
+          <h2>Garanta agora o seu guia <span>Gateiros de Primeira Viagem</span></h2>
+          <ul class="offer-list">
+            <li><i class="fa-solid fa-circle-check"></i> E-book completo em PDF com <strong>54 páginas ilustradas</strong></li>
+            <li><i class="fa-solid fa-circle-check"></i> <strong>9 capítulos práticos</strong> (para novos e antigos tutores)</li>
+            <li><i class="fa-solid fa-circle-check"></i> <strong>4 ferramentas imprimíveis</strong> (checklists, ficha vet e urgências)</li>
+            <li><i class="fa-solid fa-circle-check"></i> Leitura fácil no celular, tablet, computador ou impresso</li>
+            <li><i class="fa-solid fa-circle-check"></i> <strong>100% do valor vai para os gatinhos resgatados</strong></li>
+          </ul>
+        </div>
+
+        <div class="offer-right">
+          <div class="price-box">
+            <span class="price-label">Contribuição solidária única</span>
+            <div class="price-value">
+              <span class="currency">R$</span>
+              <span class="amount">15</span>
+              <span class="cents">,00</span>
+            </div>
+            <span class="price-note">Via Pix direto para a ONG • Sem mensalidades</span>
+            <button type="button" class="btn-primary-lg btn-full" data-open-buy>
+              <i class="fa-solid fa-heart"></i> Quero Comprar Agora
+            </button>
+            <div class="pix-trust-row">
+              <span><i class="fa-solid fa-lock"></i> Comprovante protegido</span>
+              <span><i class="fa-solid fa-envelope"></i> Entrega no seu e-mail</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Perguntas Frequentes -->
+  <section class="faq-section" id="duvidas">
+    <div class="container">
+      <div class="section-head">
+        <span class="section-eyebrow">Tire suas dúvidas</span>
+        <h2>Perguntas Frequentes</h2>
+      </div>
+
+      <div class="faq-list">
+        <details class="faq-item" open>
+          <summary>Como e em quanto tempo eu recebo o e-book?</summary>
+          <p>Logo após fazer o Pix de R$ 15,00 e anexar o comprovante aqui na página, nossa equipe recebe o alerta, confere rapidinho o comprovante e libera o envio automático para o seu e-mail com o PDF completo anexado (e também um botão de download direto). Normalmente chega bem rapidinho — lembre-se de conferir também a aba Promoções ou Spam.</p>
+        </details>
+
+        <details class="faq-item">
+          <summary>Já tenho gato há bastante tempo. O guia serve para mim também?</summary>
+          <p>Com certeza! Embora tenha todo o carinho para quem está adotando pela primeira vez, ele traz orientações essenciais que ajudam muito tutores experientes: hidratação para prevenir problemas renais, regra das caixas de areia, plantas tóxicas, enriquecimento ambiental por faixa etária (incluindo gatos sêniors 10+), adaptação com novos pets e o cartão de urgências.</p>
+        </details>
+
+        <details class="faq-item">
+          <summary>100% do valor vai mesmo para a Mansão dos Cats?</summary>
+          <p>Sim! O pagamento é feito via Pix diretamente para a chave oficial da Mansão dos Cats (<code>padrinhogatos@gmail.com</code> — titular <strong>Fernanda Gagliano Alves</strong>), sem taxas de plataformas intermediárias. Cada centavo vai integralmente para o cuidado dos gatinhos resgatados.</p>
+        </details>
+
+        <details class="faq-item">
+          <summary>Em qual formato vem o livro? Posso imprimir os checklists?</summary>
+          <p>O guia é enviado em formato <strong>PDF em alta qualidade</strong> (54 páginas ilustradas). Você pode ler confortavelmente no celular, tablet ou computador, e imprimir as páginas 51 a 54 com o Checklist da Casa Segura, Plano dos Próximos Dias, Ficha Veterinária e Cartão de Urgências!</p>
+        </details>
+
+        <details class="faq-item">
+          <summary>Posso doar um valor maior que R$ 15,00 se quiser ajudar ainda mais?</summary>
+          <p>Pode sim e os gatinhos agradecem demais! No primeiro passo da compra você pode manter os R$ 15,00 ou escolher contribuir com um valor solidário maior (R$ 25, R$ 50 ou o valor que tocar o seu coração). Todo o valor vai 100% para a ONG.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- Rodapé -->
+  <footer class="ebook-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/logo-mansao-dos-cats.jpg" alt="Mansão dos Cats" class="footer-logo">
+        <div>
+          <strong>Mansão dos Cats</strong>
+          <p>Guarujá/SP • Resgate, cuidado e adoção responsável 🐾</p>
+        </div>
+      </div>
+
+      <div class="footer-links">
+        <a href="https://www.instagram.com/mansaodoscats/" target="_blank" rel="noopener noreferrer">
+          <i class="fa-brands fa-instagram"></i> @mansaodoscats
+        </a>
+        <a href="index.html">
+          <i class="fa-solid fa-paw"></i> Portal de Campanhas
+        </a>
+      </div>
+    </div>
+    <div class="container footer-bottom">
+      <span>Chave Pix Oficial: <strong>padrinhogatos@gmail.com</strong> • Titular: <strong>FERNANDA GAGLIANO ALVES</strong></span>
+    </div>
+  </footer>
+
+  <!-- =================================================================
+       MODAL DE COMPRA SOLIDÁRIA (3 PASSOS: DADOS -> PIX -> COMPROVANTE)
+       ================================================================= -->
+  <div id="ebook-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-ebook-title">
+    <div class="modal-box">
+      <button type="button" class="modal-close" id="btn-close-ebook-modal" aria-label="Fechar janela">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+
+      <!-- Cabeçalho do Modal -->
+      <div class="modal-mini-header">
+        <img src="assets/ebook/ebook-capa.jpg" alt="Capa do E-book" class="modal-book-thumb">
+        <div>
+          <span class="modal-kicker">100% revertido para a Mansão dos Cats</span>
+          <h3 id="modal-ebook-title">Gateiros de Primeira Viagem</h3>
+          <p>PDF ilustrado (54 páginas) + 4 checklists imprimíveis</p>
+        </div>
+      </div>
+
+      <!-- Indicador de Passos -->
+      <div class="modal-steps" aria-label="Etapas do pedido">
+        <div class="step-pill active" id="step-dot-1"><span>1</span> Seus Dados</div>
+        <div class="step-line"></div>
+        <div class="step-pill" id="step-dot-2"><span>2</span> Pix</div>
+        <div class="step-line"></div>
+        <div class="step-pill" id="step-dot-3"><span>3</span> Comprovante</div>
+      </div>
+
+      <!-- PASSO 1: Nome, E-mail e Valor -->
+      <div class="step-panel active" id="ebook-step-1">
+        <div class="form-group">
+          <label for="buyer-name-input"><i class="fa-solid fa-user"></i> Seu nome completo *</label>
+          <input type="text" id="buyer-name-input" placeholder="Ex: Maria Clara Silva" maxlength="80" autocomplete="name" required>
+        </div>
+
+        <div class="form-group">
+          <label for="buyer-email-input"><i class="fa-solid fa-envelope"></i> Seu melhor e-mail (onde enviaremos o PDF) *</label>
+          <input type="email" id="buyer-email-input" placeholder="Ex: maria@email.com" maxlength="120" autocomplete="email" required>
+          <small class="field-hint">Confira se o e-mail está certinho — é para lá que o e-book vai chegar! 💌</small>
+        </div>
+
+        <div class="form-group">
+          <label><i class="fa-solid fa-heart"></i> Valor da sua contribuição solidária</label>
+          <div class="amount-grid">
+            <label class="amount-option selected" data-amount="15">
+              <input type="radio" name="ebook-amount" value="15" checked>
+              <strong>R$ 15,00</strong>
+              <span>Valor do E-book</span>
+            </label>
+            <label class="amount-option" data-amount="25">
+              <input type="radio" name="ebook-amount" value="25">
+              <strong>R$ 25,00</strong>
+              <span>+ mimo extra 🐾</span>
+            </label>
+            <label class="amount-option" data-amount="50">
+              <input type="radio" name="ebook-amount" value="50">
+              <strong>R$ 50,00</strong>
+              <span>+ super ajuda 💛</span>
+            </label>
+            <label class="amount-option amount-custom-card" data-amount="custom">
+              <input type="radio" name="ebook-amount" value="custom">
+              <strong>Outro valor</strong>
+              <input type="number" id="custom-ebook-amount" min="15" step="1" placeholder="Ex: 30" disabled>
+            </label>
+          </div>
+        </div>
+
+        <p id="step1-error" class="form-error hidden"></p>
+
+        <button type="button" class="btn-modal-primary" id="btn-ebook-step-2">
+          Continuar para o Pix <i class="fa-solid fa-arrow-right"></i>
+        </button>
+      </div>
+
+      <!-- PASSO 2: Pix QR Code + Copia e Cola -->
+      <div class="step-panel" id="ebook-step-2">
+        <div class="pix-summary-bar">
+          <div>
+            <span>E-book Gateiros de Primeira Viagem</span>
+            <small id="pix-buyer-email-label"></small>
+          </div>
+          <strong id="pix-amount-display">R$ 15,00</strong>
+        </div>
+
+        <div class="pix-qr-card">
+          <div id="ebook-qrcode" class="qr-wrapper" aria-label="QR Code Pix"></div>
+          <p class="qr-caption">Escaneie com o app do seu banco ou copie o código abaixo</p>
+        </div>
+
+        <div class="pix-details-box">
+          <div class="pix-detail-row">
+            <span>Titular oficial:</span>
+            <strong>FERNANDA GAGLIANO ALVES</strong>
+          </div>
+          <div class="pix-detail-row">
+            <span>Chave Pix (E-mail):</span>
+            <div class="key-copy-inline">
+              <code>padrinhogatos@gmail.com</code>
+              <button type="button" class="btn-mini-copy" id="btn-copy-pix-key">
+                <i class="fa-regular fa-copy"></i> Copiar
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="copiacola-group">
+          <label for="ebook-pix-copiacola">Pix Copia e Cola (já com o valor preenchido):</label>
+          <div class="copiacola-row">
+            <textarea id="ebook-pix-copiacola" rows="2" readonly></textarea>
+            <button type="button" class="btn-copy-code" id="btn-copy-pix-code">
+              <i class="fa-regular fa-copy"></i> Copiar código
+            </button>
+          </div>
+        </div>
+
+        <div class="modal-nav-row">
+          <button type="button" class="btn-modal-secondary" id="btn-back-step-1">
+            <i class="fa-solid fa-arrow-left"></i> Voltar
+          </button>
+          <button type="button" class="btn-modal-primary" id="btn-ebook-step-3">
+            Já fiz o Pix, anexar comprovante <i class="fa-solid fa-arrow-right"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- PASSO 3: Upload do Comprovante -->
+      <div class="step-panel" id="ebook-step-3">
+        <div class="upload-intro">
+          <h4><i class="fa-solid fa-paperclip"></i> Anexe o comprovante do seu Pix</h4>
+          <p>Envie o print ou PDF do comprovante para nossa equipe conferir rapidinho e liberar o e-book no e-mail <strong id="step3-email-confirm"></strong>.</p>
+        </div>
+
+        <input type="file" id="ebook-receipt-input" accept="image/*,application/pdf" class="hidden">
+
+        <div id="ebook-dropzone" class="receipt-dropzone" tabindex="0" role="button" aria-label="Selecionar comprovante do Pix">
+          <div class="dropzone-icon"><i class="fa-solid fa-cloud-arrow-up"></i></div>
+          <strong>Clique para escolher o comprovante</strong>
+          <span>Ou arraste aqui • JPG, PNG, WEBP, HEIC ou PDF (até 5 MB)</span>
+        </div>
+
+        <div id="ebook-receipt-preview" class="receipt-preview hidden">
+          <img id="ebook-preview-img" src="" alt="Prévia do comprovante" class="hidden">
+          <div id="ebook-preview-pdf" class="pdf-preview-chip hidden">
+            <i class="fa-solid fa-file-pdf"></i>
+            <span>Comprovante em PDF anexado</span>
+          </div>
+          <div class="preview-meta">
+            <div>
+              <strong id="ebook-file-name">comprovante.jpg</strong>
+              <span id="ebook-file-size">0 KB</span>
+            </div>
+            <button type="button" class="btn-change-file" id="btn-change-ebook-file">Trocar arquivo</button>
+          </div>
+        </div>
+
+        <p id="ebook-upload-status" class="upload-status hidden"></p>
+
+        <div class="modal-nav-row">
+          <button type="button" class="btn-modal-secondary" id="btn-back-step-2">
+            <i class="fa-solid fa-arrow-left"></i> Voltar
+          </button>
+          <button type="button" class="btn-modal-primary" id="btn-submit-ebook-order" disabled>
+            <i class="fa-solid fa-paper-plane"></i> Enviar Comprovante e Pedir E-book
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================
+       MODAL DE CONFIRMAÇÃO (PEDIDO RECEBIDO -> ENVIO POR E-MAIL)
+       ================================================================= -->
+  <div id="ebook-confirmed-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="confirmed-title">
+    <div class="modal-box modal-confirmed">
+      <button type="button" class="modal-close" id="btn-close-confirmed" aria-label="Fechar">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+
+      <div class="confirmed-icon">💌</div>
+      <h3 id="confirmed-title">Pedido Recebido com Carinho! 🐾</h3>
+      <p class="confirmed-lead" id="confirmed-lead-text">
+        Obrigado de coração por apoiar a <strong>Mansão dos Cats</strong>! Recebemos o seu comprovante direitinho.
+      </p>
+
+      <div class="confirmed-callout">
+        <i class="fa-solid fa-envelope-circle-check"></i>
+        <div>
+          <strong>Em breve no seu e-mail!</strong>
+          <p id="confirmed-email-note">
+            Assim que nossa equipe confirmar o Pix rapidinho, o e-book completo <strong>Gateiros de Primeira Viagem (PDF)</strong> será enviado automaticamente para o seu e-mail!
+          </p>
+        </div>
+      </div>
+
+      <p class="confirmed-tip">
+        <i class="fa-regular fa-lightbulb"></i> Dica: fique de olho também na aba <strong>Promoções</strong> ou <strong>Spam</strong> caso não apareça na caixa principal.
+      </p>
+
+      <button type="button" class="btn-modal-primary" id="btn-done-confirmed">
+        <i class="fa-solid fa-check"></i> Entendido, voltar para a página
+      </button>
+    </div>
+  </div>
+
+  <!-- Toast de Feedback -->
+  <div id="ebook-toast" class="toast-msg hidden" role="status" aria-live="polite"></div>
+
+  <script src="ebook.js"></script>
+</body>
+</html>

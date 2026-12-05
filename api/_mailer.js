@@ -5,6 +5,9 @@ export const SUPABASE_URL = (process.env.SUPABASE_URL || "https://gjuuuknakxnjis
 export const SUPABASE_SECRET_KEY = (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
 export const SITE_URL = (process.env.SITE_URL || "https://natal-mansao-dos-cats.vercel.app").replace(/\/$/, "");
 export const RECEIPTS_BUCKET = "comprovantes";
+export const EBOOKS_BUCKET = "ebooks";
+export const EBOOK_PDF_STORAGE_PATH = "gateiros-de-primeira-viagem.pdf";
+export const EBOOK_ATTACHMENT_FILENAME = "Gateiros-de-Primeira-Viagem-Mansao-dos-Cats.pdf";
 
 const GMAIL_USER = (process.env.GMAIL_USER || "").trim();
 const GMAIL_APP_PASSWORD = (process.env.GMAIL_APP_PASSWORD || "").replace(/\s+/g, "").trim();
@@ -68,11 +71,11 @@ export async function supabaseFetch(url, options = {}) {
   return res;
 }
 
-export async function createSignedReceiptUrl(receiptPath, expiresInSeconds = 604800) {
-  if (!receiptPath) return null;
+export async function createSignedStorageUrl(bucket, filePath, expiresInSeconds = 604800) {
+  if (!bucket || !filePath) return null;
   try {
     const res = await supabaseFetch(
-      `${SUPABASE_URL}/storage/v1/object/sign/${RECEIPTS_BUCKET}/${receiptPath}`,
+      `${SUPABASE_URL}/storage/v1/object/sign/${bucket}/${filePath}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -86,9 +89,48 @@ export async function createSignedReceiptUrl(receiptPath, expiresInSeconds = 604
     if (signedPath.startsWith("http")) return signedPath;
     return `${SUPABASE_URL}/storage/v1${signedPath.startsWith("/") ? "" : "/"}${signedPath}`;
   } catch (err) {
-    console.warn("Could not sign receipt URL:", err.message);
+    console.warn(`Could not sign storage URL (${bucket}/${filePath}):`, err.message);
     return null;
   }
+}
+
+export async function createSignedReceiptUrl(receiptPath, expiresInSeconds = 604800) {
+  return createSignedStorageUrl(RECEIPTS_BUCKET, receiptPath, expiresInSeconds);
+}
+
+export async function downloadPrivateStorageFile(bucket, filePath) {
+  if (!bucket || !filePath) return null;
+  try {
+    const res = await supabaseFetch(
+      `${SUPABASE_URL}/storage/v1/object/${bucket}/${filePath}`,
+      { method: "GET" }
+    );
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      console.error(`Failed to download ${bucket}/${filePath}:`, res.status, errText);
+      return null;
+    }
+    const arrayBuffer = await res.arrayBuffer();
+    return Buffer.from(arrayBuffer);
+  } catch (err) {
+    console.error(`Error downloading ${bucket}/${filePath}:`, err.message);
+    return null;
+  }
+}
+
+export function signEbookApprovalToken(id, buyerEmail) {
+  const secret = SUPABASE_SECRET_KEY || "fallback-secret";
+  const payload = `approve-ebook:${String(id)}:${String(buyerEmail || "").trim().toLowerCase()}`;
+  return crypto.createHmac("sha256", secret).update(payload).digest("hex");
+}
+
+export function verifyEbookApprovalToken(id, buyerEmail, token) {
+  if (!token || typeof token !== "string") return false;
+  const expected = signEbookApprovalToken(id, buyerEmail);
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(token.trim(), "utf8");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
 }
 
 export function signApprovalToken(id, catKey, chosenName) {
@@ -338,4 +380,222 @@ export async function sendSponsorCertificateEmail({
   });
 
   return { sent: true };
+}
+
+export async function sendAdminEbookAlertEmail({
+  id,
+  buyerName,
+  buyerEmail,
+  amount,
+  receiptPath,
+  receiptSignedUrl,
+  approveUrl
+}) {
+  const transporter = getTransporter();
+  if (!transporter || !ALERT_EMAIL) {
+    console.warn("Gmail mailer not configured (GMAIL_USER / GMAIL_APP_PASSWORD missing).");
+    return { sent: false, reason: "not_configured" };
+  }
+
+  const safeName = escapeHtml(buyerName);
+  const safeEmail = escapeHtml(buyerEmail);
+  const safeAmount = `R$ ${Number(amount || 15).toFixed(2).replace(".", ",")}`;
+  const safePath = escapeHtml(receiptPath || "");
+
+  const html = `
+  <!DOCTYPE html>
+  <html lang="pt-BR">
+  <body style="margin:0;padding:0;background:#faf4ea;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#473222;">
+    <table width="100%" cellpadding="0" cellspacing="0" style="padding:28px 14px;">
+      <tr>
+        <td align="center">
+          <table width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fffdf9;border-radius:20px;overflow:hidden;border:2px solid #efc86b;box-shadow:0 10px 28px rgba(111,51,7,0.12);">
+            <tr>
+              <td style="background:linear-gradient(135deg,#8c440c,#c75a16);padding:24px 28px;text-align:center;color:#ffffff;">
+                <div style="font-size:12px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;opacity:0.95;">Mansão dos Cats • Pedido de E-book</div>
+                <h1 style="margin:8px 0 0;font-size:22px;line-height:1.3;">📖 Novo Pedido do Guia Gateiros!</h1>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:26px 28px;">
+                <p style="margin:0 0 18px;font-size:15px;line-height:1.5;color:#473222;">
+                  Alguém acabou de comprar o e-book <strong>Gateiros de Primeira Viagem</strong> e anexou o comprovante do Pix! Confira o pagamento e libere o envio automático do PDF com 1 clique:
+                </p>
+
+                <table width="100%" cellpadding="0" cellspacing="0" style="background:#fdf4dc;border:1.5px solid #efc86b;border-radius:14px;padding:16px 18px;margin-bottom:20px;">
+                  <tr><td style="padding:4px 0;font-size:15px;color:#6f3307;"><strong>👤 Comprador(a):</strong> ${safeName}</td></tr>
+                  <tr><td style="padding:4px 0;font-size:14px;"><strong>📧 E-mail para envio do PDF:</strong> ${safeEmail}</td></tr>
+                  <tr><td style="padding:4px 0;font-size:15px;color:#148f9e;"><strong>💛 Valor informado:</strong> ${safeAmount}</td></tr>
+                  <tr><td style="padding:4px 0;font-size:12px;color:#78604d;"><strong>📎 Comprovante:</strong> ${safePath} (Pedido #${escapeHtml(id)})</td></tr>
+                </table>
+
+                ${receiptSignedUrl ? `
+                <div style="text-align:center;margin-bottom:14px;">
+                  <a href="${escapeHtml(receiptSignedUrl)}" target="_blank" style="display:inline-block;background:#e6f7f9;color:#11555f;border:1.5px solid #24bdcf;text-decoration:none;font-weight:700;font-size:14px;padding:11px 22px;border-radius:999px;">
+                    🔍 Abrir Comprovante do Pix (link válido por 7 dias)
+                  </a>
+                </div>
+                ` : ""}
+
+                ${approveUrl ? `
+                <div style="text-align:center;margin:20px 0 12px;">
+                  <a href="${escapeHtml(approveUrl)}" target="_blank" style="display:inline-block;background:linear-gradient(135deg,#10b981,#059669);color:#ffffff;text-decoration:none;font-weight:800;font-size:15px;padding:15px 28px;border-radius:12px;box-shadow:0 6px 16px rgba(16,185,129,0.32);">
+                    ✅ Confirmar Pix e Enviar E-book em PDF
+                  </a>
+                </div>
+                ` : ""}
+
+                <p style="margin:14px 0 0;font-size:12px;color:#78604d;text-align:center;line-height:1.45;">
+                  Ao clicar em confirmar, você verá uma tela rápida de revisão. Quando aprovar, o e-mail bonito com o <strong>PDF completo anexado</strong> será enviado automaticamente para <strong>${safeEmail}</strong>!
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+  </html>`;
+
+  await transporter.sendMail({
+    from: `"Mansão dos Cats 🐾" <${GMAIL_USER}>`,
+    to: ALERT_EMAIL,
+    subject: `📖 Novo Pedido de E-book (${safeAmount}) — ${buyerName}`,
+    html
+  });
+
+  return { sent: true };
+}
+
+export async function sendBuyerEbookEmail({
+  to,
+  buyerName,
+  amount,
+  pdfBuffer,
+  pdfSignedUrl
+}) {
+  const transporter = getTransporter();
+  if (!transporter || !isValidEmail(to)) {
+    return { sent: false, reason: "not_configured_or_invalid_email" };
+  }
+
+  const safeName = escapeHtml(buyerName || "Gateiro(a)");
+  const safeAmount = `R$ ${Number(amount || 15).toFixed(2).replace(".", ",")}`;
+  const logoUrl = `${SITE_URL}/assets/logo-mansao-dos-cats.jpg`;
+  const coverUrl = `${SITE_URL}/assets/ebook/ebook-capa.jpg`;
+  const hasAttachment = Boolean(pdfBuffer && pdfBuffer.length > 0);
+
+  const html = `
+  <!DOCTYPE html>
+  <html lang="pt-BR">
+  <body style="margin:0;padding:0;background:#faf4ea;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#473222;">
+    <table width="100%" cellpadding="0" cellspacing="0" style="padding:28px 12px;">
+      <tr>
+        <td align="center">
+          <table width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#fffdf9;border-radius:24px;overflow:hidden;box-shadow:0 14px 36px rgba(111,51,7,0.14);border:2px solid #e8d9c5;">
+            <!-- Header Aquarela + Mansão dos Cats -->
+            <tr>
+              <td style="background:linear-gradient(135deg,#11555f 0%,#148f9e 58%,#24bdcf 100%);padding:30px 24px 26px;text-align:center;color:#ffffff;">
+                <img src="${escapeHtml(logoUrl)}" alt="Mansão dos Cats" width="72" height="72" style="border-radius:50%;border:3px solid #ffffff;display:block;margin:0 auto 12px;object-fit:cover;">
+                <div style="font-size:12px;font-weight:800;letter-spacing:1.3px;text-transform:uppercase;color:#ffe28a;">
+                  🐾 Mansão dos Cats • Guarujá/SP 💛
+                </div>
+                <h1 style="margin:10px 0 6px;font-size:25px;line-height:1.25;">
+                  Seu E-book Chegou, ${safeName}! 📖
+                </h1>
+                <p style="margin:0;font-size:15px;opacity:0.95;">
+                  Pix confirmado! Obrigado de coração por ajudar nossos gatinhos resgatados.
+                </p>
+              </td>
+            </tr>
+
+            <!-- Corpo Editorial -->
+            <tr>
+              <td style="padding:28px 24px;">
+                <table width="100%" cellpadding="0" cellspacing="0" style="background:#fdf8f0;border:2px solid #efc86b;border-radius:20px;padding:22px 20px;text-align:center;margin-bottom:20px;">
+                  <tr>
+                    <td>
+                      <div style="display:inline-block;background:#fdf4dc;border:1px solid #efc86b;color:#7d4a08;font-weight:800;font-size:12px;letter-spacing:0.8px;padding:5px 16px;border-radius:999px;text-transform:uppercase;margin-bottom:16px;">
+                        Edição 1 • Guia Ilustrado (54 páginas)
+                      </div>
+
+                      <div style="margin:0 auto 16px;">
+                        <img src="${escapeHtml(coverUrl)}" alt="Capa Gateiros de Primeira Viagem" width="210" style="border-radius:12px;border:3px solid #ffffff;box-shadow:0 10px 24px rgba(111,51,7,0.2);display:block;margin:0 auto;">
+                      </div>
+
+                      <h2 style="margin:0 0 8px;font-size:22px;color:#6f3307;">
+                        Gateiros de Primeira Viagem
+                      </h2>
+                      <p style="margin:0 0 14px;font-size:14px;color:#473222;line-height:1.55;">
+                        ${hasAttachment
+                          ? "O seu guia completo em PDF (54 páginas + 4 ferramentas imprimíveis) está <strong>anexado neste e-mail</strong> — pronto para baixar, ler no celular/tablet ou imprimir os checklists!"
+                          : "O seu guia completo em PDF (54 páginas + 4 ferramentas imprimíveis) está pronto para download no botão abaixo!"}
+                      </p>
+
+                      ${pdfSignedUrl ? `
+                      <div style="margin:16px 0 8px;">
+                        <a href="${escapeHtml(pdfSignedUrl)}" target="_blank" style="display:inline-block;background:linear-gradient(135deg,#c75a16,#8c440c);color:#ffffff;text-decoration:none;font-weight:800;font-size:15px;padding:14px 26px;border-radius:999px;box-shadow:0 6px 18px rgba(140,68,12,0.28);">
+                          📥 Baixar E-book em PDF
+                        </a>
+                      </div>
+                      <div style="font-size:12px;color:#78604d;margin-top:6px;">
+                        ${hasAttachment ? "(Também incluímos o botão acima caso prefira baixar por link — válido por 30 dias)" : "(Link pessoal de download válido por 30 dias)"}
+                      </div>
+                      ` : ""}
+                    </td>
+                  </tr>
+                </table>
+
+                <!-- Mensagem Emocional do Impacto na ONG -->
+                <table width="100%" cellpadding="0" cellspacing="0" style="background:#e6f7f9;border:1.5px solid #24bdcf;border-radius:16px;padding:18px;margin-bottom:20px;">
+                  <tr>
+                    <td style="font-size:14px;color:#11555f;line-height:1.6;">
+                      <strong>💛 Você fez a diferença hoje!</strong><br>
+                      100% da sua contribuição de <strong>${safeAmount}</strong> vai integralmente para a <strong>Mansão dos Cats</strong> comprar ração, sachês, areia, vacinas e cuidados veterinários para os gatinhos que ainda esperam pela sua passagem para o lar do amor.
+                    </td>
+                  </tr>
+                </table>
+
+                <p style="margin:0 0 18px;font-size:14px;color:#473222;line-height:1.6;text-align:center;">
+                  Dica especial: não deixe de conferir as <strong>páginas 51 a 54</strong> no final do e-book — preparamos o <em>Checklist da Casa Segura</em>, o <em>Plano dos Próximos Dias</em>, a <em>Ficha Veterinária</em> e o <em>Cartão de Urgências</em> prontinhos para você imprimir! 🐾
+                </p>
+
+                <div style="text-align:center;">
+                  <a href="https://www.instagram.com/mansaodoscats/" target="_blank" style="display:inline-block;background:#fdf4dc;color:#6f3307;border:1.5px solid #efc86b;text-decoration:none;font-weight:800;font-size:14px;padding:11px 22px;border-radius:999px;">
+                    📸 Acompanhe os gatinhos no @mansaodoscats
+                  </a>
+                </div>
+
+                <p style="margin:20px 0 0;font-size:12px;color:#78604d;text-align:center;line-height:1.5;">
+                  Com muito carinho,<br>
+                  <strong>Equipe Mansão dos Cats • Guarujá/SP</strong> 🐾💛
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+  </html>`;
+
+  const mailOptions = {
+    from: `"Mansão dos Cats 🐾" <${GMAIL_USER}>`,
+    to: to.trim(),
+    subject: `📖 Seu e-book "Gateiros de Primeira Viagem" chegou! Obrigado por apoiar a Mansão dos Cats 🐾💛`,
+    html
+  };
+
+  if (hasAttachment) {
+    mailOptions.attachments = [
+      {
+        filename: EBOOK_ATTACHMENT_FILENAME,
+        content: pdfBuffer,
+        contentType: "application/pdf"
+      }
+    ];
+  }
+
+  await transporter.sendMail(mailOptions);
+  return { sent: true, attached: hasAttachment };
 }
