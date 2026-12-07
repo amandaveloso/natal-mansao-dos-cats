@@ -2856,14 +2856,14 @@ section {
   justify-content: center;
 }
 
-.compact-step strong {
+.compact-step > div strong {
   display: block;
   font-size: 0.9rem;
   color: #124d56;
   line-height: 1.2;
 }
 
-.compact-step span {
+.compact-step > div span {
   display: block;
   font-size: 0.78rem;
   color: #64748b;
@@ -3278,11 +3278,11 @@ section {
     gap: 8px;
   }
 
-  .compact-step strong {
+  .compact-step > div strong {
     font-size: 0.82rem;
   }
 
-  .compact-step span {
+  .compact-step > div span {
     font-size: 0.72rem;
   }
 
