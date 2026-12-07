@@ -7,8 +7,10 @@ import {
   createSignedReceiptUrl,
   verifyApprovalToken,
   sendSponsorCertificateEmail,
+  sendAdminNamingStoryCardEmail,
   isValidEmail
 } from "./_mailer.js";
+import { generateNamingStoryCardPng } from "./_story-card.js";
 
 function renderPageHtml(title, bodyHtml, accentColor = "#24bdcf") {
   return `<!DOCTYPE html>
@@ -111,6 +113,12 @@ export async function GET(request) {
       <p style="font-size:1rem;line-height:1.5;text-align:center;">
         ✅ O batismo de <strong>${escapeHtml(row.chosen_name || row.cat_key)}</strong> (por <strong>${escapeHtml(row.sponsor_name)}</strong>) já foi aprovado anteriormente e já está no ar no portal!
       </p>
+      <form method="POST" action="/api/approve-naming">
+        <input type="hidden" name="id" value="${escapeHtml(row.id)}">
+        <input type="hidden" name="token" value="${escapeHtml(token)}">
+        <input type="hidden" name="action" value="send_story_card">
+        <button type="submit" class="btn btn-secondary">📸 Enviar Card de Stories (Instagram) para Meu E-mail</button>
+      </form>
       <a href="${escapeHtml(SITE_URL)}/#gatinhos" class="btn btn-home">🐱 Abrir Portal Mansão dos Cats</a>
     `;
     return new Response(renderPageHtml("Já Aprovado!", body, "#10b981"), {
@@ -124,7 +132,7 @@ export async function GET(request) {
 
   const body = `
     <p style="margin-top:0;font-size:0.95rem;line-height:1.5;">
-      Confira os dados do batismo abaixo. Ao confirmar, o nome entra no portal e o Certificado Oficial é enviado automaticamente por e-mail!
+      Confira os dados do batismo abaixo. Ao confirmar, o nome entra no portal, o Certificado Oficial é enviado ao padrinho e o <strong>card pronto para Stories</strong> vai direto para o seu e-mail!
     </p>
     <div class="info">
       <div><strong>🐱 Gatinho:</strong> ${escapeHtml(row.cat_key)}</div>
@@ -159,15 +167,18 @@ export async function POST(request) {
 
     let id = "";
     let token = "";
+    let action = "approve";
     const contentType = (request.headers.get("content-type") || "").toLowerCase();
     if (contentType.includes("application/json")) {
       const json = await request.json().catch(() => ({}));
       id = String(json.id || "");
       token = String(json.token || "");
+      action = String(json.action || "approve");
     } else {
       const formData = await request.formData();
       id = String(formData.get("id") || "");
       token = String(formData.get("token") || "");
+      action = String(formData.get("action") || "approve");
     }
 
     const row = await fetchSponsorById(id);
@@ -183,6 +194,45 @@ export async function POST(request) {
         status: 403,
         headers: { "Content-Type": "text/html; charset=utf-8" }
       });
+    }
+
+    const catPhotoUrl = await resolveCatPhotoUrl(row.cat_key);
+
+    // Ação opcional: gerar e enviar apenas o Card de Stories para o e-mail da equipe (para batismos já aprovados)
+    if (action === "send_story_card") {
+      try {
+        const pngBuffer = await generateNamingStoryCardPng({
+          chosenName: row.chosen_name || row.cat_key,
+          sponsorName: row.sponsor_name,
+          catPhotoUrl
+        });
+        const cardRes = await sendAdminNamingStoryCardEmail({
+          chosenName: row.chosen_name || row.cat_key,
+          sponsorName: row.sponsor_name,
+          catKey: row.cat_key,
+          pngBuffer
+        });
+        const body = `
+          <div style="text-align:center;">
+            <div style="font-size:3rem;margin-bottom:8px;">📸🐾</div>
+            <h2 style="margin:0 0 10px;color:#059669;">Card de Stories enviado!</h2>
+            <p style="font-size:0.96rem;line-height:1.5;color:#334155;">
+              O card 1080×1920 de <strong>${escapeHtml(row.chosen_name || row.cat_key)}</strong> (por <strong>${escapeHtml(row.sponsor_name)}</strong>) foi enviado em anexo para <strong>${escapeHtml(cardRes.to || "seu e-mail")}</strong>!
+            </p>
+            <a href="${escapeHtml(SITE_URL)}/#gatinhos" class="btn btn-home" style="margin-top:18px;">🐱 Abrir Portal Mansão dos Cats</a>
+          </div>
+        `;
+        return new Response(renderPageHtml("Card Enviado! 📸", body, "#10b981"), {
+          status: 200,
+          headers: { "Content-Type": "text/html; charset=utf-8" }
+        });
+      } catch (cardErr) {
+        console.error("Failed to resend story card:", cardErr);
+        return new Response(renderPageHtml("Erro ao gerar card", "<p>Não foi possível gerar ou enviar o card agora. Tente novamente em instantes.</p>", "#dc2626"), {
+          status: 500,
+          headers: { "Content-Type": "text/html; charset=utf-8" }
+        });
+      }
     }
 
     // 1. Aprovar a linha no Supabase
@@ -211,7 +261,6 @@ export async function POST(request) {
     let emailStatusHtml = "";
     if (isValidEmail(row.sponsor_email)) {
       try {
-        const catPhotoUrl = await resolveCatPhotoUrl(row.cat_key);
         const mailRes = await sendSponsorCertificateEmail({
           to: row.sponsor_email,
           sponsorName: row.sponsor_name,
@@ -234,6 +283,28 @@ export async function POST(request) {
       emailStatusHtml = `<p class="muted">Nenhum e-mail de padrinho informado neste registro (batismo publicado normalmente no site).</p>`;
     }
 
+    // 3. Gerar e enviar automaticamente o Card de Stories (1080x1920) para o e-mail da equipe (amandavelosoamorim@gmail.com)
+    let storyCardStatusHtml = "";
+    try {
+      const pngBuffer = await generateNamingStoryCardPng({
+        chosenName: row.chosen_name || row.cat_key,
+        sponsorName: row.sponsor_name,
+        catPhotoUrl
+      });
+      const cardRes = await sendAdminNamingStoryCardEmail({
+        chosenName: row.chosen_name || row.cat_key,
+        sponsorName: row.sponsor_name,
+        catKey: row.cat_key,
+        pngBuffer
+      });
+      if (cardRes.sent) {
+        storyCardStatusHtml = `<p style="color:#0e7490;font-weight:700;">📸 Card pronto para Stories do Instagram enviado para <strong>${escapeHtml(cardRes.to)}</strong>!</p>`;
+      }
+    } catch (cardErr) {
+      console.error("Failed to generate/send admin Story card:", cardErr);
+      storyCardStatusHtml = `<p style="color:#b45309;font-size:0.9rem;">⚠️ Não foi possível enviar o card de Stories automaticamente (você pode tentar de novo abrindo este mesmo link).</p>`;
+    }
+
     const body = `
       <div style="text-align:center;">
         <div style="font-size:3rem;margin-bottom:8px;">🎉🐾</div>
@@ -242,6 +313,7 @@ export async function POST(request) {
           O nome escolhido por <strong>${escapeHtml(row.sponsor_name)}</strong> já está ao vivo no mural oficial do portal!
         </p>
         ${emailStatusHtml}
+        ${storyCardStatusHtml}
         <a href="${escapeHtml(SITE_URL)}/#gatinhos" class="btn btn-home" style="margin-top:18px;">🐱 Ver no Portal Mansão dos Cats</a>
       </div>
     `;

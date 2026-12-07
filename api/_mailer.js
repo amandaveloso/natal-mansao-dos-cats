@@ -599,3 +599,91 @@ export async function sendBuyerEbookEmail({
   await transporter.sendMail(mailOptions);
   return { sent: true, attached: hasAttachment };
 }
+
+export async function sendAdminNamingStoryCardEmail({
+  chosenName,
+  sponsorName,
+  catKey,
+  pngBuffer
+}) {
+  const transporter = getTransporter();
+  const recipient = ALERT_EMAIL || "amandavelosoamorim@gmail.com";
+  if (!transporter || !isValidEmail(recipient)) {
+    return { sent: false, reason: "not_configured" };
+  }
+  if (!pngBuffer || !pngBuffer.length) {
+    return { sent: false, reason: "missing_image" };
+  }
+
+  const safeChosen = escapeHtml(chosenName || catKey || "Gatinho");
+  const safeSponsor = escapeHtml(sponsorName || "Padrinho(a)");
+  const slug = String(chosenName || catKey || "gatinho")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "") || "gatinho";
+  const filename = `Card-Story-Batismo-${slug}.png`;
+
+  const html = `
+  <!DOCTYPE html>
+  <html lang="pt-BR">
+  <body style="margin:0;padding:0;background:#eef9fb;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#124d56;">
+    <table width="100%" cellpadding="0" cellspacing="0" style="padding:28px 14px;">
+      <tr>
+        <td align="center">
+          <table width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:20px;overflow:hidden;border:2px solid #24bdcf;box-shadow:0 10px 28px rgba(18,77,86,0.12);">
+            <tr>
+              <td style="background:linear-gradient(135deg,#1495a4,#24bdcf);padding:24px 28px;text-align:center;color:#ffffff;">
+                <div style="font-size:12px;font-weight:800;letter-spacing:1.2px;text-transform:uppercase;color:#fff4bd;">Mansão dos Cats • Card Pronto para Instagram</div>
+                <h1 style="margin:8px 0 0;font-size:22px;line-height:1.3;">📸 Card de Batismo do(a) ${safeChosen}!</h1>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:24px 26px;text-align:center;">
+                <p style="margin:0 0 16px;font-size:15px;line-height:1.55;color:#334155;">
+                  O batismo de <strong>${safeChosen}</strong> (apadrinhado por <strong>${safeSponsor}</strong>) foi aprovado! Segue o card em alta definição (<strong>1080×1920</strong>) prontinho em anexo para encaminhar para a Fer postar nos Stories:
+                </p>
+
+                <div style="margin:14px auto 18px;">
+                  <img src="cid:story-card-preview" alt="Card Stories ${safeChosen}" width="320" style="max-width:100%;border-radius:18px;border:2px solid #e2e8f0;box-shadow:0 10px 24px rgba(18,77,86,0.16);display:block;margin:0 auto;">
+                </div>
+
+                <table width="100%" cellpadding="0" cellspacing="0" style="background:#f0fcfd;border:1.5px solid #24bdcf;border-radius:14px;padding:14px 16px;text-align:left;margin-bottom:14px;">
+                  <tr>
+                    <td style="font-size:13px;color:#124d56;line-height:1.55;">
+                      <strong>💬 Sugestão de legenda / texto para o Story:</strong><br>
+                      "Nosso bebê ganhou um nome lindo: <strong>${safeChosen}</strong>! 🥹🐾 Muito obrigado, <strong>${safeSponsor}</strong>, por apadrinhar a vacinação completa dele! Ainda temos gatinhos esperando por um nome no portal — toque no link para batizar ou enviar um mimo a partir de R$ 15! 💛"
+                    </td>
+                  </tr>
+                </table>
+
+                <p style="margin:0;font-size:12px;color:#64748b;">
+                  O arquivo <strong>${escapeHtml(filename)}</strong> também está anexado em tamanho original (1080×1920) para salvar na galeria sem perda de qualidade.
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+  </html>`;
+
+  await transporter.sendMail({
+    from: `"Mansão dos Cats 🐾" <${GMAIL_USER}>`,
+    to: recipient,
+    subject: `📸 Card pronto pro Instagram: ${chosenName || catKey} foi batizado(a) por ${sponsorName}! 🐾`,
+    html,
+    attachments: [
+      {
+        filename,
+        content: pngBuffer,
+        contentType: "image/png",
+        cid: "story-card-preview"
+      }
+    ]
+  });
+
+  return { sent: true, to: recipient, filename };
+}

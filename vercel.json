@@ -2,6 +2,11 @@
   "version": 2,
   "name": "natal-mansao-dos-cats",
   "cleanUrls": true,
+  "functions": {
+    "api/approve-naming.js": {
+      "includeFiles": "api/_fonts/**"
+    }
+  },
   "headers": [
     {
       "source": "/(.*)",
