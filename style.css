@@ -2784,6 +2784,38 @@ section {
   margin-right: 4px;
 }
 
+.hero-mosaic-badges-row {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.hero-mosaic-pill {
+  background: #ffffff;
+  border: 1.5px solid #d5f2f5;
+  border-radius: 14px;
+  padding: 8px 11px;
+  box-shadow: 0 4px 10px rgba(17, 85, 95, 0.08);
+  text-align: left;
+}
+
+.hero-mosaic-pill span {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #64748b;
+  line-height: 1.2;
+}
+
+.hero-mosaic-pill strong {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #0f5661;
+  word-break: break-word;
+}
+
 /* Faixa Compacta "Como Funciona" (reduz rolagem e cansaço visual) */
 .how-it-works-section.compact-steps {
   padding: 20px 0 !important;
@@ -3167,9 +3199,9 @@ section {
 
 .match-modal-photo-box {
   position: relative;
-  width: 240px;
-  height: 240px;
-  margin: 0 auto 14px;
+  width: 205px;
+  height: 205px;
+  margin: 0 auto 12px;
 }
 
 .match-modal-photo-box img {

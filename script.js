@@ -61,7 +61,7 @@ function getLocalPhotoCandidates(catName) {
   if (!nameVariants.includes(capitalized)) nameVariants.push(capitalized);
 
   const folders = ["fotos gatos", "assets/gatos"];
-  const exts = ["jpg", "png", "jpeg", "webp"];
+  const exts = ["jpeg", "jpg", "png", "webp"];
   const candidates = [];
 
   for (const folder of folders) {
@@ -899,7 +899,7 @@ function updateHeroMosaic() {
 
   mosaic.innerHTML = picks.map(c => {
     const safeName = escapeHtml(getCatDisplayName(c));
-    return `<img src="${escapeHtml(c.photo)}" alt="${safeName}" class="hero-mosaic-photo" onclick="openSponsorModal(${c.id})" title="Conhecer ${safeName}" onerror="this.src='assets/logo-mansao-dos-cats.jpg'">`;
+    return `<img src="${escapeHtml(c.photo)}" alt="${safeName}" class="hero-mosaic-photo" onclick="openSponsorModal(${c.id})" title="Conhecer ${safeName}" onload="handleCatImageLoad(this, ${c.id})" onerror="handleCatImageError(this, ${c.id})">`;
   }).join("");
 }
 
@@ -927,7 +927,7 @@ function renderRecentlyNamedStrip() {
         const safeBy = escapeHtml(c.namedBy || "um padrinho especial");
         return `
           <button type="button" class="named-story-chip" onclick="openSponsorModal(${c.id})" title="Enviar mais um carinho para ${safeChosen}">
-            <img src="${escapeHtml(c.photo)}" alt="${safeChosen}" onerror="this.src='assets/logo-mansao-dos-cats.jpg'">
+            <img src="${escapeHtml(c.photo)}" alt="${safeChosen}" onload="handleCatImageLoad(this, ${c.id})" onerror="handleCatImageError(this, ${c.id})">
             <div class="named-story-text">
               <strong>✨ ${safeChosen}</strong>
               <span>batizado por ${safeBy}</span>
@@ -989,9 +989,11 @@ function renderMatchModalCat(cat) {
   const giftsCount = cat.sponsorsCount || 0;
 
   if (photoEl) {
+    photoEl.dataset.fallbackIdx = "0";
+    photoEl.onload = () => handleCatImageLoad(photoEl, cat.id);
+    photoEl.onerror = () => handleCatImageError(photoEl, cat.id);
     photoEl.src = cat.photo || "assets/logo-mansao-dos-cats.jpg";
     photoEl.alt = displayName;
-    photoEl.onerror = () => { photoEl.src = "assets/logo-mansao-dos-cats.jpg"; };
   }
   if (chipEl) {
     chipEl.textContent = needsName
@@ -1503,7 +1505,13 @@ function openSponsorModal(catId) {
   const displayName = getCatDisplayName(cat);
 
   // Atualizar Mini Header do Modal (em 1ª pessoa — mais humano e acolhedor!)
-  document.getElementById("modal-cat-photo").src = cat.photo;
+  const modalPhotoEl = document.getElementById("modal-cat-photo");
+  if (modalPhotoEl) {
+    modalPhotoEl.dataset.fallbackIdx = "0";
+    modalPhotoEl.onload = () => handleCatImageLoad(modalPhotoEl, cat.id);
+    modalPhotoEl.onerror = () => handleCatImageError(modalPhotoEl, cat.id);
+    modalPhotoEl.src = cat.photo || "assets/logo-mansao-dos-cats.jpg";
+  }
   document.getElementById("modal-cat-name").textContent = canNameCat ? "✨ Aguardando seu nome!" : displayName;
   document.getElementById("modal-cat-tags").textContent = `${cat.age}${cat.colorLabel ? ` • ${cat.colorLabel}` : ""} • ${cat.tags.join(" • ")}`;
   const greetingEl = document.getElementById("modal-cat-greeting");
