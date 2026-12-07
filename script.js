@@ -152,6 +152,7 @@ function closePhotoLightbox() {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     closePhotoLightbox();
+    closeMatchModal();
   }
 });
 
@@ -378,12 +379,81 @@ function sortCatsAlphabetically(arr) {
 }
 
 // =================================================================
+// DETECÇÃO & NORMALIZAÇÃO DE COR / PELAGEM (COLUNA 'cor' DA PLANILHA)
+// =================================================================
+const COLOR_PATTERNS = [
+  { key: "frajola", label: "Frajola", regex: /\b(frajol\w*|preto\s*e\s*branc\w*|branc\w*\s*e\s*pret\w*|p&b|bicolor)\b/i },
+  { key: "tricolor", label: "Escaminha / Tricolor", regex: /\b(escaminh\w*|escama|tricolor|calico|tartaruga|malhad\w*|mesclad\w*)\b/i },
+  { key: "siames", label: "Siamês", regex: /\b(siames\w*|siam[eê]s\w*|lynx)\b/i },
+  { key: "tigrado", label: "Tigrado", regex: /\b(tigrad\w*|rajad\w*|listrad\w*|tabby)\b/i },
+  { key: "laranja", label: "Laranja", regex: /\b(laranj\w*|ruiv\w*|amarel\w*|caramel\w*|dourad\w*)\b/i },
+  { key: "cinza", label: "Cinza", regex: /\b(cinz\w*|azulad\w*|prata|chumbo|grafite)\b/i },
+  { key: "preto", label: "Preto", regex: /\b(pret\w*|negr\w*|panter\w*)\b/i },
+  { key: "branco", label: "Branco", regex: /\b(branc\w*|albin\w*)\b/i }
+];
+
+function extractCatColors(rawColor = "", tags = [], bio = "") {
+  const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const cleanRaw = String(rawColor || "").replace(/^["']|["']$/g, "").trim();
+
+  // 1. Prioridade absoluta: coluna 'cor' da planilha Google Sheets!
+  if (cleanRaw) {
+    const text = norm(cleanRaw);
+    const matched = [];
+    for (const entry of COLOR_PATTERNS) {
+      if (entry.regex.test(text)) matched.push(entry.key);
+    }
+    return {
+      colorLabel: cleanRaw,
+      colorKeys: matched.length ? matched : [text.split(/[,;/]/)[0].trim()].filter(Boolean)
+    };
+  }
+
+  // 2. Fallback suave enquanto a coluna 'cor' ainda não foi preenchida para todos:
+  //    procura termos de pelagem já presentes nas tags ou na bio
+  const fallbackText = norm(`${Array.isArray(tags) ? tags.join(" ") : ""} ${bio || ""}`);
+  const matched = [];
+  for (const entry of COLOR_PATTERNS) {
+    if (entry.regex.test(fallbackText)) matched.push(entry.key);
+  }
+  // Evita classificar um Frajola (preto e branco) erroneamente também como só preto/branco se veio do fallback
+  const deduped = matched.includes("frajola")
+    ? matched.filter(k => k !== "preto" && k !== "branco")
+    : matched;
+  return {
+    colorLabel: "",
+    colorKeys: deduped
+  };
+}
+
+// Estado unificado dos filtros + paginação suave (12 gatinhos por lote)
+const CATS_PAGE_SIZE = 12;
+const filterState = {
+  search: "",
+  category: "all",
+  color: "all",
+  visibleCount: CATS_PAGE_SIZE
+};
+
+let lastMatchCatIds = [];
+let currentMatchCat = null;
+
+// =================================================================
 // 2. INICIALIZAÇÃO DA APLICAÇÃO & SINCRONIZAÇÃO EM TEMPO REAL
 // =================================================================
 document.addEventListener("DOMContentLoaded", () => {
   initSnow();
-  renderCatsGrid(catsList);
+  catsList.forEach(c => {
+    if (!Array.isArray(c.colorKeys)) {
+      const col = extractCatColors(c.colorLabel || "", c.tags, c.bio);
+      c.colorLabel = col.colorLabel;
+      c.colorKeys = col.colorKeys;
+    }
+  });
+  applyAllFilters(true);
   updateStats();
+  updateHeroMosaic();
+  renderRecentlyNamedStrip();
   setupEventListeners();
   setupQrCode();
 
@@ -460,8 +530,10 @@ async function syncSponsorsFromCloud() {
     });
 
     saveCatsData();
-    renderCatsGrid(catsList);
+    applyAllFilters(false);
     updateStats();
+    updateHeroMosaic();
+    renderRecentlyNamedStrip();
     console.log("🌟 Padrinhos aprovados sincronizados do Supabase com sucesso!");
   } catch (err) {
     console.warn("Supabase indisponível no momento, utilizando cache local:", err);
@@ -625,8 +697,10 @@ async function fetchCatsFromGoogleSheets() {
         };
       });
       saveCatsData();
-      renderCatsGrid(catsList);
+      applyAllFilters(false);
       updateStats();
+      updateHeroMosaic();
+      renderRecentlyNamedStrip();
       console.log(`✨ ${catsList.length} gatinhos sincronizados da Planilha Google da Mansão dos Cats!`);
 
       // Sincronizar padrinhos da nuvem após sincronizar lista da planilha
@@ -758,6 +832,10 @@ function buildCatCardHtml(cat) {
     ? `<i class="fa-solid fa-tag"></i> Apadrinhar ou Dar Nome`
     : `<i class="fa-solid fa-gift"></i> Apadrinhar ${safeDisplayName}`;
 
+  const colorTagHtml = cat.colorLabel
+    ? `<span class="cat-tag cat-tag-color"><i class="fa-solid fa-palette"></i> ${escapeHtml(cat.colorLabel)}</span>`
+    : "";
+
   return `
     <article class="${cardClasses}" data-cat-id="${cat.id}">
       <div class="cat-card-media" onclick="openPhotoLightbox(${cat.id})" title="Clique para ver a foto inteira de ${safeDisplayName}">
@@ -765,7 +843,6 @@ function buildCatCardHtml(cat) {
         <span class="cat-status-badge aguardando">
           <i class="fa-solid fa-gift"></i> ${badgeText}
         </span>
-        <span class="cat-santa-hat-icon" title="Espírito de Natal">🎅</span>
         <span class="cat-zoom-hint"><i class="fa-solid fa-magnifying-glass-plus"></i> Ver foto</span>
       </div>
 
@@ -776,6 +853,7 @@ function buildCatCardHtml(cat) {
         </div>
 
         <div class="cat-tags">
+          ${colorTagHtml}
           ${cat.tags.map(t => `<span class="cat-tag">${escapeHtml(t)}</span>`).join('')}
         </div>
 
@@ -794,12 +872,11 @@ function buildCatCardHtml(cat) {
 
         ${sponsorsHtml}
 
-        <!-- Chamada de Adoção Responsável -->
-        <div class="cat-adoption-callout" style="margin-top: 6px; margin-bottom: 0;">
-          <span><i class="fa-solid fa-house-chimney-heart"></i> <strong>Disponível para Adoção!</strong></span>
-          <span>Mora no Guarujá ou região e quer me adotar?</span>
-          <a href="https://www.instagram.com/mansaodoscats/" target="_blank" rel="noopener noreferrer" class="link-adopt">
-            Mande uma mensagem no @mansaodoscats 🐾
+        <!-- Chamada discreta de Adoção Responsável (leve e sem poluição visual) -->
+        <div class="cat-adoption-inline">
+          <span><i class="fa-solid fa-house-chimney-heart"></i> Disponível para adoção</span>
+          <a href="https://www.instagram.com/mansaodoscats/" target="_blank" rel="noopener noreferrer" class="link-adopt-inline">
+            @mansaodoscats <i class="fa-solid fa-arrow-up-right-from-square"></i>
           </a>
         </div>
       </div>
@@ -807,12 +884,231 @@ function buildCatCardHtml(cat) {
   `;
 }
 
-// Renderizar Grade de Gatinhos (Sem Nome em destaque primeiro + demais em ordem alfabética A-Z)
+// Atualizar Mosaico Vivo do Hero com fotos reais dos gatinhos da Mansão
+function updateHeroMosaic() {
+  const mosaic = document.getElementById("hero-mosaic-grid");
+  if (!mosaic || !Array.isArray(catsList) || catsList.length < 4) return;
+
+  const preferred = catsList.filter(c => c.photo && !c.photo.includes("logo-mansao-dos-cats"));
+  if (preferred.length < 4) return;
+
+  // Prioriza gatinhos sem nome / recém-chegados para mostrar olhinhos reais que emocionam logo na entrada
+  const unnamed = preferred.filter(c => c.isUnnamed && !c.chosenName);
+  const others = preferred.filter(c => !(c.isUnnamed && !c.chosenName));
+  const picks = [...unnamed, ...others].slice(0, 4);
+
+  mosaic.innerHTML = picks.map(c => {
+    const safeName = escapeHtml(getCatDisplayName(c));
+    return `<img src="${escapeHtml(c.photo)}" alt="${safeName}" class="hero-mosaic-photo" onclick="openSponsorModal(${c.id})" title="Conhecer ${safeName}" onerror="this.src='assets/logo-mansao-dos-cats.jpg'">`;
+  }).join("");
+}
+
+// Renderizar Faixa Viva de Recém-Batizados pela Comunidade (calor humano e prova social!)
+function renderRecentlyNamedStrip() {
+  const container = document.getElementById("recently-named-strip");
+  if (!container) return;
+
+  const baptized = catsList.filter(c => c.isUnnamed && c.chosenName);
+  if (baptized.length === 0) {
+    container.classList.add("hidden");
+    container.innerHTML = "";
+    return;
+  }
+
+  container.classList.remove("hidden");
+  container.innerHTML = `
+    <div class="recently-named-head">
+      <span class="recently-named-badge">🎉 Recém-batizados pela nossa comunidade</span>
+      <span class="recently-named-sub">Veja quem já ganhou nome oficial graças aos padrinhos:</span>
+    </div>
+    <div class="recently-named-list">
+      ${baptized.map(c => {
+        const safeChosen = escapeHtml(c.chosenName);
+        const safeBy = escapeHtml(c.namedBy || "um padrinho especial");
+        return `
+          <button type="button" class="named-story-chip" onclick="openSponsorModal(${c.id})" title="Enviar mais um carinho para ${safeChosen}">
+            <img src="${escapeHtml(c.photo)}" alt="${safeChosen}" onerror="this.src='assets/logo-mansao-dos-cats.jpg'">
+            <div class="named-story-text">
+              <strong>✨ ${safeChosen}</strong>
+              <span>batizado por ${safeBy}</span>
+            </div>
+          </button>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
+// =================================================================
+// ENCONTRO ESPECIAL ("DEIXE UM GATINHO TE ESCOLHER!")
+// =================================================================
+function pickMatchCandidate() {
+  if (!catsList.length) return null;
+  // Prioriza quem tem menos presentes (ou precisa de nome) para espalhar carinho por todos!
+  const sorted = [...catsList].sort((a, b) => {
+    const aGifts = a.sponsorsCount || 0;
+    const bGifts = b.sponsorsCount || 0;
+    if (aGifts !== bGifts) return aGifts - bGifts;
+    return Math.random() - 0.5;
+  });
+
+  // Pega um pool dos 10 que mais precisam (ou todos, se houver menos)
+  const poolSize = Math.min(10, sorted.length);
+  let pool = sorted.slice(0, poolSize).filter(c => !lastMatchCatIds.includes(c.id));
+  if (pool.length === 0) {
+    pool = sorted.filter(c => !lastMatchCatIds.includes(c.id));
+  }
+  if (pool.length === 0) {
+    lastMatchCatIds = [];
+    pool = sorted.slice(0, poolSize);
+  }
+
+  const chosen = pool[Math.floor(Math.random() * pool.length)];
+  if (chosen) {
+    lastMatchCatIds.push(chosen.id);
+    if (lastMatchCatIds.length > Math.min(12, catsList.length - 1)) {
+      lastMatchCatIds.shift();
+    }
+  }
+  return chosen;
+}
+
+function renderMatchModalCat(cat) {
+  if (!cat) return;
+  currentMatchCat = cat;
+
+  const photoEl = document.getElementById("match-cat-photo");
+  const chipEl = document.getElementById("match-gifts-chip");
+  const greetingEl = document.getElementById("match-cat-greeting");
+  const metaEl = document.getElementById("match-cat-meta");
+  const bioEl = document.getElementById("match-cat-bio");
+  const sponsorBtn = document.getElementById("btn-match-sponsor");
+
+  const needsName = Boolean(cat.isUnnamed && !cat.chosenName);
+  const displayName = getCatDisplayName(cat);
+  const giftsCount = cat.sponsorsCount || 0;
+
+  if (photoEl) {
+    photoEl.src = cat.photo || "assets/logo-mansao-dos-cats.jpg";
+    photoEl.alt = displayName;
+    photoEl.onerror = () => { photoEl.src = "assets/logo-mansao-dos-cats.jpg"; };
+  }
+  if (chipEl) {
+    chipEl.textContent = needsName
+      ? "🏷️ Ainda sem nome • Disponível para batismo!"
+      : (giftsCount === 0 ? "🎁 Esperando meu 1º carinho!" : `💛 ${giftsCount} carinho${giftsCount > 1 ? "s" : ""} — quero mais um!`);
+  }
+  if (greetingEl) {
+    greetingEl.textContent = needsName
+      ? "Oi! Ainda não tenho nome — quer me batizar? 💛"
+      : `Oi! Eu sou ${displayName} 🐾`;
+  }
+  if (metaEl) {
+    const colorPart = cat.colorLabel ? ` • ${cat.colorLabel}` : "";
+    metaEl.textContent = `${cat.age}${colorPart} • ${cat.tags.join(" • ")}`;
+  }
+  if (bioEl) bioEl.textContent = cat.bio || "";
+  if (sponsorBtn) {
+    sponsorBtn.innerHTML = needsName
+      ? `<i class="fa-solid fa-tag"></i> Quero apadrinhar ou dar nome!`
+      : `<i class="fa-solid fa-heart"></i> Quero apadrinhar ${escapeHtml(displayName)}!`;
+  }
+}
+
+function openMatchModal() {
+  const modal = document.getElementById("match-modal");
+  if (!modal) return;
+  const cat = pickMatchCandidate();
+  if (!cat) return;
+  renderMatchModalCat(cat);
+  modal.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+}
+
+function closeMatchModal() {
+  const modal = document.getElementById("match-modal");
+  if (!modal || modal.classList.contains("hidden")) return;
+  modal.classList.add("hidden");
+  document.body.style.overflow = "auto";
+}
+
+// =================================================================
+// FILTRAGEM COMBINADA (BUSCA + CATEGORIA + COR/PELAGEM) + PAGINAÇÃO
+// =================================================================
+function applyAllFilters(resetPagination = true) {
+  if (resetPagination) {
+    filterState.visibleCount = CATS_PAGE_SIZE;
+  }
+
+  let list = [...catsList];
+  let preserveOrder = false;
+
+  // 1. Filtro de categoria (pílulas superiores)
+  if (filterState.category === "sem-nome") {
+    list = list.filter(c => c.isUnnamed);
+  } else if (filterState.category === "precisando") {
+    const zeroGifts = list.filter(c => (c.sponsorsCount || 0) <= 0);
+    if (zeroGifts.length > 0) {
+      list = zeroGifts;
+    } else if (list.length > 0) {
+      const minGifts = Math.min(...list.map(c => c.sponsorsCount || 0));
+      list = list
+        .filter(c => (c.sponsorsCount || 0) <= minGifts)
+        .sort((a, b) => getCatDisplayName(a).localeCompare(getCatDisplayName(b), "pt-BR", { sensitivity: "base" }));
+      preserveOrder = true;
+    }
+  } else if (filterState.category === "apadrinhados") {
+    list = list
+      .filter(c => (c.sponsorsCount || 0) >= 1)
+      .sort((a, b) => {
+        const diff = (b.sponsorsCount || 0) - (a.sponsorsCount || 0);
+        if (diff !== 0) return diff;
+        return getCatDisplayName(a).localeCompare(getCatDisplayName(b), "pt-BR", { sensitivity: "base" });
+      });
+    preserveOrder = true;
+  } else if (filterState.category === "filhote") {
+    list = list.filter(c => c.type === "filhote");
+  } else if (filterState.category === "especial") {
+    list = list.filter(c => c.type === "especial");
+  }
+
+  // 2. Filtro de cor / pelagem (usa coluna 'cor' da planilha + fallback inteligente)
+  if (filterState.color && filterState.color !== "all") {
+    list = list.filter(c => {
+      const keys = Array.isArray(c.colorKeys) && c.colorKeys.length
+        ? c.colorKeys
+        : extractCatColors(c.colorLabel || "", c.tags, c.bio).colorKeys;
+      return keys.includes(filterState.color);
+    });
+  }
+
+  // 3. Filtro de busca textual (nome, nome escolhido, pelagem, tags, bio ou padrinho)
+  const term = filterState.search.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  if (term) {
+    const normStr = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    list = list.filter(c =>
+      normStr(c.name).includes(term) ||
+      (c.chosenName && normStr(c.chosenName).includes(term)) ||
+      (c.colorLabel && normStr(c.colorLabel).includes(term)) ||
+      (Array.isArray(c.colorKeys) && c.colorKeys.some(k => normStr(k).includes(term))) ||
+      c.tags.some(t => normStr(t).includes(term)) ||
+      normStr(c.bio).includes(term) ||
+      (c.sponsors && c.sponsors.some(s => normStr(s.name).includes(term)))
+    );
+  }
+
+  const isFiltered = Boolean(term || filterState.category !== "all" || filterState.color !== "all");
+  renderCatsGrid(list, { preserveOrder, paginate: !isFiltered });
+}
+
+// Renderizar Grade de Gatinhos (Sem Nome em destaque primeiro + demais em ordem alfabética A-Z com paginação suave)
 function renderCatsGrid(list, options = {}) {
   const grid = document.getElementById("cats-grid");
   const unnamedSection = document.getElementById("unnamed-cats-section");
   const unnamedGrid = document.getElementById("unnamed-cats-grid");
   const unnamedPill = document.getElementById("pill-filter-unnamed");
+  const paginationWrap = document.getElementById("cats-pagination-wrap");
+  const loadMoreLabel = document.getElementById("load-more-label");
   if (!grid) return;
 
   // Mostrar pílula de filtro "Sem Nome" automaticamente quando existir algum gatinho sem nome
@@ -824,11 +1120,13 @@ function renderCatsGrid(list, options = {}) {
   if (list.length === 0) {
     if (unnamedSection) unnamedSection.classList.add("hidden");
     if (unnamedGrid) unnamedGrid.innerHTML = "";
+    if (paginationWrap) paginationWrap.classList.add("hidden");
     grid.innerHTML = `
       <div style="grid-column: 1/-1; text-align: center; padding: 50px 20px;">
         <i class="fa-solid fa-cat" style="font-size: 3rem; color: var(--primary-turquoise); margin-bottom: 15px;"></i>
         <h3 style="color: #124d56;">Nenhum gatinho encontrado com este filtro.</h3>
-        <p style="color: #64748b;">Tente buscar por outro termo ou limpar os filtros!</p>
+        <p style="color: #64748b; margin-bottom: 16px;">Tente escolher outra pelagem ou limpar os filtros para ver todos os nossos peludinhos!</p>
+        <button type="button" class="btn-secondary" onclick="resetAllFilters()">Ver todos os gatinhos 🐾</button>
       </div>
     `;
     return;
@@ -856,68 +1154,98 @@ function renderCatsGrid(list, options = {}) {
     if (unnamedGrid) unnamedGrid.innerHTML = "";
   }
 
-  grid.innerHTML = orderedNamed.map(buildCatCardHtml).join("");
+  const shouldPaginate = Boolean(options.paginate) && orderedNamed.length > filterState.visibleCount;
+  const displayedNamed = shouldPaginate ? orderedNamed.slice(0, filterState.visibleCount) : orderedNamed;
+  grid.innerHTML = displayedNamed.map(buildCatCardHtml).join("");
+
+  if (paginationWrap) {
+    if (shouldPaginate) {
+      const remaining = orderedNamed.length - displayedNamed.length;
+      paginationWrap.classList.remove("hidden");
+      if (loadMoreLabel) {
+        loadMoreLabel.textContent = `Ver mais gatinhos (faltam ${remaining}) 🐾`;
+      }
+    } else {
+      paginationWrap.classList.add("hidden");
+    }
+  }
+}
+
+function resetAllFilters() {
+  filterState.search = "";
+  filterState.category = "all";
+  filterState.color = "all";
+  filterState.visibleCount = CATS_PAGE_SIZE;
+
+  const searchInput = document.getElementById("cat-search-input");
+  if (searchInput) searchInput.value = "";
+  document.querySelectorAll(".filter-pills .pill").forEach(p => {
+    p.classList.toggle("active", p.getAttribute("data-filter") === "all");
+  });
+  document.querySelectorAll("#color-filter-pills .color-pill").forEach(p => {
+    p.classList.toggle("active", p.getAttribute("data-color") === "all");
+  });
+  applyAllFilters(true);
 }
 
 // =================================================================
-// 3. FILTROS E BUSCA
+// 3. FILTROS, BUSCA, PAGINAÇÃO E ENCONTRO ESPECIAL
 // =================================================================
 function setupEventListeners() {
   // Busca em tempo real
   const searchInput = document.getElementById("cat-search-input");
   if (searchInput) {
     searchInput.addEventListener("input", (e) => {
-      const term = e.target.value.toLowerCase().trim();
-      const filtered = catsList.filter(c => 
-        c.name.toLowerCase().includes(term) ||
-        (c.chosenName && c.chosenName.toLowerCase().includes(term)) ||
-        c.tags.some(t => t.toLowerCase().includes(term)) ||
-        c.bio.toLowerCase().includes(term) ||
-        (c.sponsors && c.sponsors.some(s => s.name.toLowerCase().includes(term)))
-      );
-      renderCatsGrid(filtered);
+      filterState.search = e.target.value || "";
+      applyAllFilters(true);
     });
   }
 
-  // Pílulas de Filtros
+  // Pílulas de Filtros (Categoria)
   const filterPills = document.querySelectorAll(".filter-pills .pill");
   filterPills.forEach(pill => {
     pill.addEventListener("click", () => {
       filterPills.forEach(p => p.classList.remove("active"));
       pill.classList.add("active");
-      const filter = pill.getAttribute("data-filter");
-
-      if (filter === "all") {
-        renderCatsGrid(catsList);
-      } else if (filter === "sem-nome") {
-        renderCatsGrid(catsList.filter(c => c.isUnnamed));
-      } else if (filter === "precisando") {
-        const zeroGifts = catsList.filter(c => (c.sponsorsCount || 0) <= 0);
-        if (zeroGifts.length > 0) {
-          renderCatsGrid(zeroGifts);
-        } else {
-          // Quando todos já ganharam ao menos 1 carinho, destaca quem recebeu menos presentes primeiro!
-          const minGifts = Math.min(...catsList.map(c => c.sponsorsCount || 0));
-          const needingMost = catsList
-            .filter(c => (c.sponsorsCount || 0) <= minGifts)
-            .sort((a, b) => getCatDisplayName(a).localeCompare(getCatDisplayName(b), "pt-BR", { sensitivity: "base" }));
-          renderCatsGrid(needingMost, { preserveOrder: true });
-        }
-      } else if (filter === "apadrinhados") {
-        const sorted = catsList
-          .filter(c => (c.sponsorsCount || 0) >= 1)
-          .sort((a, b) => {
-            const diff = (b.sponsorsCount || 0) - (a.sponsorsCount || 0);
-            if (diff !== 0) return diff;
-            return getCatDisplayName(a).localeCompare(getCatDisplayName(b), "pt-BR", { sensitivity: "base" });
-          });
-        renderCatsGrid(sorted, { preserveOrder: true });
-      } else if (filter === "filhote") {
-        renderCatsGrid(catsList.filter(c => c.type === "filhote"));
-      } else if (filter === "especial") {
-        renderCatsGrid(catsList.filter(c => c.type === "especial"));
-      }
+      filterState.category = pill.getAttribute("data-filter") || "all";
+      applyAllFilters(true);
     });
+  });
+
+  // Pílulas de Filtro por Cor / Pelagem
+  const colorPills = document.querySelectorAll("#color-filter-pills .color-pill");
+  colorPills.forEach(pill => {
+    pill.addEventListener("click", () => {
+      const selected = pill.getAttribute("data-color") || "all";
+      // Clicar na cor já selecionada volta para "Todas"
+      const nextColor = (selected !== "all" && filterState.color === selected) ? "all" : selected;
+      filterState.color = nextColor;
+      colorPills.forEach(p => p.classList.toggle("active", p.getAttribute("data-color") === nextColor));
+      applyAllFilters(true);
+    });
+  });
+
+  // Paginação Suave ("Ver mais gatinhos" / "Mostrar todos")
+  document.getElementById("btn-load-more-cats")?.addEventListener("click", () => {
+    filterState.visibleCount += CATS_PAGE_SIZE;
+    applyAllFilters(false);
+  });
+  document.getElementById("btn-show-all-cats")?.addEventListener("click", () => {
+    filterState.visibleCount = Math.max(catsList.length + 50, 999);
+    applyAllFilters(false);
+  });
+
+  // Encontro Especial ("Deixe um Gatinho te Escolher!")
+  document.getElementById("btn-open-magic-match")?.addEventListener("click", openMatchModal);
+  document.getElementById("btn-match-next")?.addEventListener("click", () => {
+    const nextCat = pickMatchCandidate();
+    if (nextCat) renderMatchModalCat(nextCat);
+  });
+  document.getElementById("btn-match-sponsor")?.addEventListener("click", () => {
+    if (!currentMatchCat) return;
+    const idToOpen = currentMatchCat.id;
+    closeMatchModal();
+    openSponsorModal(idToOpen);
   });
 
   // Modal Close buttons
@@ -1174,10 +1502,22 @@ function openSponsorModal(catId) {
   const canNameCat = Boolean(cat.isUnnamed && !cat.chosenName);
   const displayName = getCatDisplayName(cat);
 
-  // Atualizar Mini Header do Modal
+  // Atualizar Mini Header do Modal (em 1ª pessoa — mais humano e acolhedor!)
   document.getElementById("modal-cat-photo").src = cat.photo;
   document.getElementById("modal-cat-name").textContent = canNameCat ? "✨ Aguardando seu nome!" : displayName;
-  document.getElementById("modal-cat-tags").textContent = `${cat.age} • ${cat.tags.join(" • ")}`;
+  document.getElementById("modal-cat-tags").textContent = `${cat.age}${cat.colorLabel ? ` • ${cat.colorLabel}` : ""} • ${cat.tags.join(" • ")}`;
+  const greetingEl = document.getElementById("modal-cat-greeting");
+  if (greetingEl) {
+    greetingEl.textContent = canNameCat
+      ? "Oi! Ainda não tenho nome — obrigado por cuidar de mim! 💛"
+      : `Oi! Eu sou ${displayName} — obrigado por pensar em mim! 💛`;
+  }
+  const step1DescEl = document.getElementById("step-1-emotional-desc");
+  if (step1DescEl) {
+    step1DescEl.textContent = canNameCat
+      ? "Qualquer carinho já ajuda muito! Para escolher meu nome oficial, selecione a Vacinação Completa (R$ 100):"
+      : "Qualquer gesto faz uma diferença gigante na minha rotina aqui na Mansão:";
+  }
 
   // Personalizar o destaque da Vacinação Completa (R$ 100) apenas para gatinhos sem nome
   const vacBadge = document.getElementById("vaccine-complete-badge");
@@ -1307,8 +1647,13 @@ function goToStep2() {
     ? `${currentSponsorship.giftName} (Batismo: ${currentSponsorship.chosenName})`
     : currentSponsorship.giftName;
 
+  const formattedPixVal = `R$ ${currentSponsorship.amount.toFixed(2).replace('.', ',')}`;
   document.getElementById("pix-summary-gift").textContent = giftSummary;
-  document.getElementById("pix-summary-val").textContent = `R$ ${currentSponsorship.amount.toFixed(2).replace('.', ',')}`;
+  document.getElementById("pix-summary-val").textContent = formattedPixVal;
+  const copyPixBtn = document.getElementById("btn-copy-copiacola");
+  if (copyPixBtn) {
+    copyPixBtn.innerHTML = `<i class="fa-regular fa-copy"></i> Copiar Pix de ${formattedPixVal} (colar no banco)`;
+  }
 
   generatePixPayload(currentSponsorship.amount, `MansaoCats-${currentSponsorship.cat.name}`);
   switchStep(2);
@@ -1524,8 +1869,9 @@ async function finishSponsorship() {
     localStorage.setItem("mansao_cats_sponsors_map", JSON.stringify(savedSponsors));
 
     saveCatsData();
-    renderCatsGrid(catsList);
+    applyAllFilters(false);
     updateStats();
+    renderRecentlyNamedStrip();
 
     closeSponsorModal();
     openSuccessModal();
@@ -2345,6 +2691,10 @@ function parseCsvText(csv) {
   let idxFoto = header.indexOf("foto");
   let idxHistorinha = header.indexOf("historinha");
   let idxPadrinhos = header.findIndex(h => h.includes("padrinho") || h.includes("sponsor"));
+  let idxCor = header.findIndex(h => {
+    const cleanH = h.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+    return cleanH === "cor" || cleanH === "cores" || cleanH === "pelagem" || cleanH === "cor do gato" || cleanH === "color";
+  });
 
   // Fallbacks de índice caso cabeçalho varie
   if (idxNome === -1) idxNome = 0;
@@ -2411,6 +2761,9 @@ function parseCsvText(csv) {
         ? "filhote"
         : (/especial|idos|senior|deficien|patinha|fiv|felv/.test(normalizedTipo) ? "especial" : "adulto"));
 
+    const rawCor = idxCor !== -1 ? clean(cols[idxCor]) : "";
+    const resolvedColor = extractCatColors(rawCor, cleanTags, historinha);
+
     cats.push({
       id: idCounter++,
       name: nome,
@@ -2420,6 +2773,8 @@ function parseCsvText(csv) {
       isUnnamed,
       chosenName: null,
       namedBy: null,
+      colorLabel: resolvedColor.colorLabel,
+      colorKeys: resolvedColor.colorKeys,
       tags: cleanTags.length ? cleanTags : ["Carinhoso", "Castrado"],
       photo: foto || "assets/logo-mansao-dos-cats.jpg",
       bio: historinha,

@@ -107,9 +107,16 @@
       </div>
 
       <div class="hero-visual">
-        <div class="hero-card-festive">
-          <div class="hero-santa-hat">🎅</div>
-          <img src="assets/logo-mansao-dos-cats.jpg" alt="Mansão dos Cats Natal" class="hero-card-img">
+        <div class="hero-card-festive hero-mosaic-card">
+          <div class="hero-mosaic-grid" id="hero-mosaic-grid">
+            <img src="fotos gatos/Sem nome 10.jpeg" alt="Gatinho da Mansão dos Cats" class="hero-mosaic-photo">
+            <img src="fotos gatos/Sem nome 7.jpg" alt="Gatinho da Mansão dos Cats" class="hero-mosaic-photo">
+            <img src="fotos gatos/Sem nome 11.jpeg" alt="Gatinho da Mansão dos Cats" class="hero-mosaic-photo">
+            <img src="fotos gatos/Sem nome 9.jpeg" alt="Gatinho da Mansão dos Cats" class="hero-mosaic-photo">
+          </div>
+          <div class="hero-mosaic-caption">
+            <i class="fa-solid fa-heart"></i> Olhinhos reais esperando seu carinho 🐾
+          </div>
           <div class="hero-card-floating-badge badge-top-right">
             <span>🎁 Pix Direto:</span>
             <strong>padrinhogatos@gmail.com</strong>
@@ -123,42 +130,37 @@
     </div>
   </section>
 
-  <!-- How It Works Section -->
-  <section id="como-funciona" class="how-it-works-section">
+  <!-- How It Works Compact Strip -->
+  <section id="como-funciona" class="how-it-works-section compact-steps">
     <div class="container">
-      <div class="section-header text-center">
-        <span class="section-tag">Passo a Passo Simples</span>
-        <h2 class="section-title">Como Funciona o Apadrinhamento?</h2>
-        <p class="section-subtitle">Em menos de 2 minutos você faz o Natal de um gatinho muito mais feliz!</p>
-      </div>
-
-      <div class="steps-grid">
-        <div class="step-card">
-          <div class="step-number">1</div>
-          <div class="step-icon-wrapper"><i class="fa-solid fa-cat"></i></div>
-          <h3>Escolha o Gatinho</h3>
-          <p>Navegue pela lista, conheça a historinha e selecione o gatinho que tocou seu coração.</p>
+      <div class="compact-steps-strip">
+        <div class="compact-step">
+          <span class="compact-step-num">1</span>
+          <div>
+            <strong>Escolha um gatinho</strong>
+            <span>Ou deixe um te escolher 💛</span>
+          </div>
         </div>
-
-        <div class="step-card">
-          <div class="step-number">2</div>
-          <div class="step-icon-wrapper"><i class="fa-solid fa-gift"></i></div>
-          <h3>Escolha o Presente</h3>
-          <p>Escolha um presentinho simbólico: sachê gostoso, ração crocante, areia limpinha ou valor livre.</p>
+        <div class="compact-step">
+          <span class="compact-step-num">2</span>
+          <div>
+            <strong>Escolha o mimo</strong>
+            <span>A partir de R$ 15 ou vacina</span>
+          </div>
         </div>
-
-        <div class="step-card">
-          <div class="step-number">3</div>
-          <div class="step-icon-wrapper"><i class="fa-brands fa-pix"></i></div>
-          <h3>Faça o Pix</h3>
-          <p>Pague com o QR Code ou Copia & Cola (Chave: <code>padrinhogatos@gmail.com</code>) e anexe o comprovante.</p>
+        <div class="compact-step">
+          <span class="compact-step-num">3</span>
+          <div>
+            <strong>Faça o Pix & anexe</strong>
+            <span>100% direto para a ONG</span>
+          </div>
         </div>
-
-        <div class="step-card">
-          <div class="step-number">4</div>
-          <div class="step-icon-wrapper"><i class="fa-solid fa-certificate"></i></div>
-          <h3>Receba seu Card</h3>
-          <p>Ganhe o Certificado Oficial de Padrinho Noel com a foto do gatinho agradecendo para postar nos Stories!</p>
+        <div class="compact-step">
+          <span class="compact-step-num">4</span>
+          <div>
+            <strong>Receba seu Card</strong>
+            <span>Certificado lindo p/ Stories!</span>
+          </div>
         </div>
       </div>
     </div>
@@ -167,6 +169,23 @@
   <!-- Cats Catalog Section -->
   <section id="gatinhos" class="cats-section">
     <div class="container">
+      <!-- Faixa Viva: Recém-Batizados pela Comunidade (renderizada via JS quando houver) -->
+      <div id="recently-named-strip" class="recently-named-strip hidden"></div>
+
+      <!-- Convite Mágico contra Paralisia de Escolha -->
+      <div class="match-banner">
+        <div class="match-banner-copy">
+          <span class="match-banner-emoji">✨🐾</span>
+          <div>
+            <strong>Ficou com dúvida de qual escolher? Todos são lindos demais, né!</strong>
+            <span>Deixe a gente apresentar um gatinho que está precisando de carinho agora mesmo.</span>
+          </div>
+        </div>
+        <button type="button" class="btn-magic-match" id="btn-open-magic-match">
+          <i class="fa-solid fa-wand-magic-sparkles"></i> Me apresente um gatinho 💛
+        </button>
+      </div>
+
       <div class="section-header">
         <div class="header-left">
           <span class="section-tag">Nossos Afilhados</span>
@@ -178,7 +197,7 @@
         <div class="catalog-filters">
           <div class="search-box">
             <i class="fa-solid fa-magnifying-glass"></i>
-            <input type="text" id="cat-search-input" placeholder="Buscar por nome do gatinho...">
+            <input type="text" id="cat-search-input" placeholder="Buscar por nome, pelagem ou característica...">
           </div>
 
           <div class="filter-pills">
@@ -188,6 +207,22 @@
             <button class="pill" data-filter="apadrinhados">Mais Apadrinhados ⭐</button>
             <button class="pill" data-filter="filhote">Filhotes 🍼</button>
             <button class="pill" data-filter="especial">Especiais / Idosinhos 🌟</button>
+          </div>
+
+          <!-- Filtro por Cor / Pelagem do Gatinho -->
+          <div class="color-filter-bar" aria-label="Filtrar por cor da pelagem">
+            <span class="color-filter-label"><i class="fa-solid fa-palette"></i> Pelagem:</span>
+            <div class="color-pills" id="color-filter-pills">
+              <button type="button" class="color-pill active" data-color="all">Todas</button>
+              <button type="button" class="color-pill" data-color="preto"><span class="swatch swatch-preto"></span> Preto</button>
+              <button type="button" class="color-pill" data-color="laranja"><span class="swatch swatch-laranja"></span> Laranja</button>
+              <button type="button" class="color-pill" data-color="frajola"><span class="swatch swatch-frajola"></span> Frajola</button>
+              <button type="button" class="color-pill" data-color="tigrado"><span class="swatch swatch-tigrado"></span> Tigrado</button>
+              <button type="button" class="color-pill" data-color="siames"><span class="swatch swatch-siames"></span> Siamês</button>
+              <button type="button" class="color-pill" data-color="branco"><span class="swatch swatch-branco"></span> Branco</button>
+              <button type="button" class="color-pill" data-color="cinza"><span class="swatch swatch-cinza"></span> Cinza</button>
+              <button type="button" class="color-pill" data-color="tricolor"><span class="swatch swatch-tricolor"></span> Escaminha / Tricolor</button>
+            </div>
           </div>
         </div>
       </div>
@@ -208,6 +243,16 @@
       <!-- Cats Cards Grid (Ordem Alfabética A-Z) -->
       <div class="cats-grid" id="cats-grid">
         <!-- Injected via JavaScript dynamically -->
+      </div>
+
+      <!-- Paginação Suave para Navegação Leve -->
+      <div id="cats-pagination-wrap" class="cats-pagination-wrap hidden">
+        <button type="button" class="btn-load-more" id="btn-load-more-cats">
+          <i class="fa-solid fa-paw"></i> <span id="load-more-label">Ver mais gatinhos</span>
+        </button>
+        <button type="button" class="btn-show-all-link" id="btn-show-all-cats">
+          Mostrar todos de uma vez
+        </button>
       </div>
     </div>
   </section>
@@ -370,7 +415,7 @@
           <span class="modal-cat-hat">🎅</span>
         </div>
         <div class="modal-cat-info">
-          <span class="modal-badge">Apadrinhando agora:</span>
+          <span class="modal-badge" id="modal-cat-greeting">Oi! Obrigado por pensar em mim! 💛</span>
           <h3 id="modal-cat-name">Nome do Gatinho</h3>
           <p id="modal-cat-tags">Idade • Personalidade</p>
         </div>
@@ -379,7 +424,7 @@
       <!-- Step Indicator -->
       <div class="flow-steps-bar">
         <div class="step-indicator active" id="indicator-step-1">
-          <span>1</span> Presente
+          <span>1</span> Carinho
         </div>
         <div class="step-line"></div>
         <div class="step-indicator" id="indicator-step-2">
@@ -394,9 +439,9 @@
       <!-- STEP 1: Escolha do Presente & Nome do Padrinho -->
       <div class="step-screen active" id="screen-step-1">
         <h4 class="step-heading">
-          <i class="fa-solid fa-gift"></i> Escolha o presentinho de Natal:
+          <i class="fa-solid fa-heart"></i> Como você quer cuidar de mim hoje?
         </h4>
-        <p class="step-desc">Selecione o mimo simbólico que você deseja presentear o seu afilhado:</p>
+        <p class="step-desc" id="step-1-emotional-desc">Qualquer gesto faz uma diferença gigante na minha rotina aqui na Mansão:</p>
 
         <div class="gifts-options-grid">
           <label class="gift-radio-card" data-val="15" data-name="Sachê Delícia de Natal">
@@ -405,7 +450,7 @@
               <span class="gift-emoji">🥫</span>
               <div class="gift-details">
                 <strong>Sachê Delícia de Natal</strong>
-                <span>Uma ceia suculenta e saborosa</span>
+                <span>Garante uma ceia quentinha e suculenta!</span>
               </div>
               <div class="gift-price">R$ 15,00</div>
             </div>
@@ -417,7 +462,7 @@
               <span class="gift-emoji">💉</span>
               <div class="gift-details">
                 <strong>1 Dose de Vacina</strong>
-                <span>Proteção essencial para a saúde do gatinho</span>
+                <span>Proteção essencial que cuida da minha saúde</span>
               </div>
               <div class="gift-price">R$ 50,00</div>
             </div>
@@ -430,7 +475,7 @@
               <span class="gift-emoji">🛡️</span>
               <div class="gift-details">
                 <strong>Vacinação Completa (2 Doses)</strong>
-                <span id="vaccine-complete-desc">As 2 doses essenciais para proteger o gatinho!</span>
+                <span id="vaccine-complete-desc">As 2 doses essenciais para proteger minha vida!</span>
               </div>
               <div class="gift-price">R$ 100,00</div>
             </div>
@@ -770,6 +815,37 @@
       <button type="button" class="btn-primary full-width" onclick="closePendingModal()" style="margin-top: 18px;">
         <i class="fa-solid fa-check"></i> Entendido, voltar para o portal
       </button>
+    </div>
+  </div>
+
+  <!-- Modal de Encontro Especial ("Deixe um Gatinho te Escolher!") -->
+  <div id="match-modal" class="modal-overlay hidden" aria-modal="true" role="dialog" onclick="if(event.target === this) closeMatchModal()">
+    <div class="modal-wrapper match-modal-wrapper">
+      <button class="modal-close-btn" onclick="closeMatchModal()" aria-label="Fechar">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+
+      <div class="match-modal-pill">
+        <i class="fa-solid fa-wand-magic-sparkles"></i> Encontro Especial da Mansão
+      </div>
+
+      <div class="match-modal-photo-box">
+        <img id="match-cat-photo" src="" alt="Gatinho escolhido">
+        <span class="match-gifts-chip" id="match-gifts-chip">🎁 Esperando carinho</span>
+      </div>
+
+      <h3 class="match-modal-greeting" id="match-cat-greeting">Oi! Eu sou...</h3>
+      <div class="match-modal-meta" id="match-cat-meta"></div>
+      <p class="match-modal-bio" id="match-cat-bio"></p>
+
+      <div class="match-modal-actions">
+        <button type="button" class="btn-primary full-width" id="btn-match-sponsor">
+          <i class="fa-solid fa-heart"></i> Quero apadrinhar agora!
+        </button>
+        <button type="button" class="btn-secondary full-width" id="btn-match-next">
+          <i class="fa-solid fa-shuffle"></i> Conhecer outro gatinho
+        </button>
+      </div>
     </div>
   </div>
 
